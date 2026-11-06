@@ -1,0 +1,62 @@
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.db.graph import load_graph
+from app.db.models import Repository
+from app.db.repositories import find_or_create_repository, mark_failed
+from app.db.session import get_db
+from app.github.client import GitHubError, get_latest_commit
+from app.github.urls import InvalidRepositoryUrl, normalize_github_url
+from app.schemas import GraphOut, RepositoryCreate, RepositoryCreated, RepositoryOut
+from app.worker.tasks import parse_repository
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/repositories", tags=["repositories"])
+
+
+def _get_or_404(db: Session, repository_id: int) -> Repository:
+    repo = db.get(Repository, repository_id)
+    if repo is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Repository {repository_id} not found.")
+    return repo
+
+
+@router.post("", response_model=RepositoryCreated)
+def import_repository(body: RepositoryCreate, db: Session = Depends(get_db)) -> RepositoryCreated:
+    try:
+        ref = normalize_github_url(body.github_url)
+    except InvalidRepositoryUrl as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    try:
+        sha = get_latest_commit(ref)
+    except GitHubError as exc:
+        raise HTTPException(exc.status_code, exc.message) from exc
+
+    repo, should_enqueue = find_or_create_repository(db, ref, sha)
+    if should_enqueue:
+        try:
+            parse_repository.delay(repo.id)
+        except Exception as exc:
+            logger.exception("Could not enqueue parse_repository(%s)", repo.id)
+            mark_failed(db, repo.id, "The job queue is unavailable. Try again shortly.")
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "The job queue is unavailable. Is Redis running?"
+            ) from exc
+        db.refresh(repo)
+    return RepositoryCreated(id=repo.id, status=repo.status)
+
+
+@router.get("/{repository_id}", response_model=RepositoryOut)
+def get_repository(repository_id: int, db: Session = Depends(get_db)) -> Repository:
+    return _get_or_404(db, repository_id)
+
+
+@router.get("/{repository_id}/graph", response_model=GraphOut)
+def get_graph(repository_id: int, db: Session = Depends(get_db)) -> GraphOut:
+    repo = _get_or_404(db, repository_id)
+    if repo.status != "ready":
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Repository is not ready yet (status: {repo.status}).")
+    return load_graph(db, repository_id)

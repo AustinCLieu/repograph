@@ -1,0 +1,13 @@
+fastapi==0.162.0
+uvicorn[standard]==0.54.0
+SQLAlchemy==2.1.8
+psycopg[binary]==3.3.8
+celery[redis]==5.7.0
+httpx==0.28.1
+pydantic-settings==2.16.2
+tree-sitter==0.26.0
+tree-sitter-python==0.25.0
+
+# dev
+pytest==9.2.0
+ruff==0.17.4
