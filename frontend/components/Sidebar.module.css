@@ -1,0 +1,77 @@
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 260px;
+  flex-shrink: 0;
+  padding: 16px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.summary {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.repoName {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.repoName:hover {
+  color: var(--accent);
+}
+
+.commit {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stats {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  opacity: 0.75;
+}
+
+.heading {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 13px;
+  resize: none;
+  cursor: not-allowed;
+}
+
+.button {
+  align-self: flex-end;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: not-allowed;
+}

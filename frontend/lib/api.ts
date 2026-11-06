@@ -1,0 +1,113 @@
+// Typed client for the RepoGraph backend. All backend calls go through this file.
+// Keep these types in sync with backend/app/schemas/.
+
+import { mockGetGraph, mockGetRepository, mockImportRepository } from "./mocks";
+
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
+
+export type RepositoryStatus = "pending" | "parsing" | "ready" | "failed";
+
+export interface ImportRepositoryResponse {
+  id: number;
+  status: string;
+}
+
+export interface Repository {
+  id: number;
+  github_url: string;
+  owner: string;
+  name: string;
+  commit_hash: string;
+  status: RepositoryStatus;
+  files_parsed: number;
+  files_total: number;
+  error: string | null;
+}
+
+export interface GraphSymbol {
+  id: number;
+  kind: "class" | "function";
+  name: string;
+  start_line: number;
+  end_line: number;
+}
+
+export interface GraphNode {
+  id: number;
+  kind: "file";
+  name: string;
+  path: string;
+  symbols: GraphSymbol[];
+}
+
+export interface GraphEdge {
+  id: number;
+  source: number;
+  target: number;
+  kind: "imports";
+  confidence: "exact";
+}
+
+export interface Graph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+/** Error thrown for non-2xx responses; `message` is the backend's `detail` when present. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...init?.headers },
+    });
+  } catch {
+    throw new ApiError(0, `Could not reach the API at ${API_URL}. Is the backend running?`);
+  }
+
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const body: unknown = await res.json();
+      if (body && typeof body === "object" && "detail" in body) {
+        const d = (body as { detail: unknown }).detail;
+        // FastAPI validation errors return `detail` as a list of objects.
+        detail = typeof d === "string" ? d : JSON.stringify(d);
+      }
+    } catch {
+      // Non-JSON error body; keep the generic message.
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  return (await res.json()) as T;
+}
+
+export function importRepository(url: string): Promise<ImportRepositoryResponse> {
+  if (USE_MOCKS) return mockImportRepository(url);
+  return request<ImportRepositoryResponse>("/api/repositories", {
+    method: "POST",
+    body: JSON.stringify({ github_url: url }),
+  });
+}
+
+export function getRepository(id: number): Promise<Repository> {
+  if (USE_MOCKS) return mockGetRepository(id);
+  return request<Repository>(`/api/repositories/${id}`);
+}
+
+export function getGraph(id: number): Promise<Graph> {
+  if (USE_MOCKS) return mockGetGraph(id);
+  return request<Graph>(`/api/repositories/${id}/graph`);
+}
