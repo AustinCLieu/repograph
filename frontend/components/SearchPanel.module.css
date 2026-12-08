@@ -2,7 +2,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 0;
+  /* Don't shrink in the sidebar's flex column (the sidebar scrolls instead); with shrinking allowed, a
+     long Ask answer squeezed the results list to zero height. */
+  flex-shrink: 0;
 }
 
 .heading {

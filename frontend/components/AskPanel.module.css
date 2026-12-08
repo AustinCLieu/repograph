@@ -1,6 +1,7 @@
 .panel {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 8px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
