@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -27,6 +28,17 @@ class Settings(BaseSettings):
 
     # Run Celery tasks inline instead of via Redis. Tests and Redis-less local smoke runs only.
     celery_task_always_eager: bool = False
+
+    # Ask (Anthropic Claude). The key is read from LLM_API_KEY, or ANTHROPIC_API_KEY as a fallback.
+    llm_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("LLM_API_KEY", "ANTHROPIC_API_KEY")
+    )
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    llm_max_output_tokens: int = 8000  # includes the model's thinking
+    llm_timeout_seconds: float = 45.0  # per attempt; one retry at most
+    # Server-side refusal fallback (beta) on models that support it. Set false if your account rejects it.
+    llm_refusal_fallback: bool = True
 
     @field_validator("database_url")
     @classmethod

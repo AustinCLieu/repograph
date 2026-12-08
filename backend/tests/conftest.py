@@ -8,6 +8,8 @@ os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TMP) / 'test.db'}"
 os.environ["REDIS_URL"] = "memory://"
 os.environ["CELERY_TASK_ALWAYS_EAGER"] = "true"
 os.environ["GITHUB_TOKEN"] = "test-token"
+# Never use a real LLM key from the developer's .env or shell; tests mock the provider.
+os.environ["LLM_API_KEY"] = ""
 
 import tarfile  # noqa: E402
 from collections.abc import Iterator  # noqa: E402

@@ -1,7 +1,13 @@
 // Typed client for the RepoGraph backend. All backend calls go through this file.
 // Keep these types in sync with backend/app/schemas/.
 
-import { mockGetGraph, mockGetRepository, mockImportRepository, mockSearchRepository } from "./mocks";
+import {
+  mockAskRepository,
+  mockGetGraph,
+  mockGetRepository,
+  mockImportRepository,
+  mockSearchRepository,
+} from "./mocks";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
 export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
@@ -66,6 +72,37 @@ export interface SearchResult {
   file_node_id: number;
   start_line: number;
   end_line: number;
+}
+
+/** Must match backend MAX_QUESTION_LENGTH (backend/app/schemas/ask.py). */
+export const MAX_QUESTION_LENGTH = 1000;
+
+export interface SourceReference {
+  /** Excerpt id the answer cites, e.g. "S1". */
+  id: string;
+  node_id: number;
+  /** Graph node of the file, used to select it in the graph. */
+  file_node_id: number;
+  kind: "file" | "class" | "function";
+  name: string;
+  path: string;
+  start_line: number;
+  end_line: number;
+  /** GitHub permalink at the analyzed commit. */
+  url: string;
+  /** The answer cites this excerpt. */
+  cited: boolean;
+}
+
+export interface AskResponse {
+  question: string;
+  /** Plain text with [S#] markers that refer to `sources`. */
+  answer: string;
+  /** False when the retrieved code was not enough to answer. */
+  answerable: boolean;
+  /** Every excerpt the model was shown, in order; cited ones are flagged. */
+  sources: SourceReference[];
+  model: string;
 }
 
 export interface SearchResponse {
@@ -139,4 +176,13 @@ export function searchRepository(id: number, query: string, signal?: AbortSignal
   if (USE_MOCKS) return mockSearchRepository(id, query);
   const params = new URLSearchParams({ q: query });
   return request<SearchResponse>(`/api/repositories/${id}/search?${params}`, { signal });
+}
+
+export function askRepository(id: number, question: string, signal?: AbortSignal): Promise<AskResponse> {
+  if (USE_MOCKS) return mockAskRepository(id, question);
+  return request<AskResponse>(`/api/repositories/${id}/ask`, {
+    method: "POST",
+    body: JSON.stringify({ question }),
+    signal,
+  });
 }

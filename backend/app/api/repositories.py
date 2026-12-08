@@ -3,6 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db.graph import load_graph
 from app.db.models import Repository
 from app.db.repositories import find_or_create_repository, mark_failed
@@ -10,7 +11,17 @@ from app.db.search import MAX_QUERY_LENGTH, search_nodes
 from app.db.session import get_db
 from app.github.client import GitHubError, get_latest_commit
 from app.github.urls import InvalidRepositoryUrl, normalize_github_url
-from app.schemas import GraphOut, RepositoryCreate, RepositoryCreated, RepositoryOut, SearchOut
+from app.llm.ask import answer_question
+from app.llm.client import LLMError, LLMNotConfiguredError
+from app.schemas import (
+    AskOut,
+    AskRequest,
+    GraphOut,
+    RepositoryCreate,
+    RepositoryCreated,
+    RepositoryOut,
+    SearchOut,
+)
 from app.worker.tasks import parse_repository
 
 logger = logging.getLogger(__name__)
@@ -77,3 +88,17 @@ def search(
 ) -> SearchOut:
     _get_ready_or_error(db, repository_id)
     return search_nodes(db, repository_id, q, limit)
+
+
+@router.post("/{repository_id}/ask", response_model=AskOut)
+def ask(repository_id: int, body: AskRequest, db: Session = Depends(get_db)) -> AskOut:
+    repo = _get_ready_or_error(db, repository_id)
+    try:
+        return answer_question(db, repo, body.question, get_settings())
+    except LLMNotConfiguredError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Ask is not configured on this server. Set LLM_API_KEY in .env and restart the API.",
+        ) from exc
+    except LLMError as exc:
+        raise HTTPException(exc.status_code, exc.message) from exc

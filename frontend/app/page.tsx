@@ -9,6 +9,7 @@ import {
   type Graph,
   type Repository,
   type SearchResult,
+  type SourceReference,
   getGraph,
   getRepository,
   importRepository,
@@ -89,10 +90,19 @@ export default function Home() {
     setHighlightSymbolId(null);
   }
 
+  /** Select a file in the graph, pan to it, and highlight one of its classes/functions (if given). */
+  function focusNode(fileNodeId: number, symbolId: number | null) {
+    setSelectedId(fileNodeId);
+    setHighlightSymbolId(symbolId);
+    setFocus({ nodeId: fileNodeId });
+  }
+
   function selectSearchResult(result: SearchResult) {
-    setSelectedId(result.file_node_id);
-    setHighlightSymbolId(result.kind === "file" ? null : result.id);
-    setFocus({ nodeId: result.file_node_id });
+    focusNode(result.file_node_id, result.kind === "file" ? null : result.id);
+  }
+
+  function selectSource(source: SourceReference) {
+    focusNode(source.file_node_id, source.kind === "file" ? null : source.node_id);
   }
 
   const selectedFile = graph?.nodes.find((n) => n.id === selectedId) ?? null;
@@ -105,7 +115,12 @@ export default function Home() {
       </header>
 
       <div className={styles.body}>
-        <Sidebar repo={repo} graph={graph} onSearchSelect={selectSearchResult} />
+        <Sidebar
+          repo={repo}
+          graph={graph}
+          onSearchSelect={selectSearchResult}
+          onSourceSelect={selectSource}
+        />
 
         <main className={styles.main}>
           {graph && repo ? (

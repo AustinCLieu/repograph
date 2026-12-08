@@ -7,6 +7,7 @@ import {
   type GraphEdge,
   type GraphNode,
   type GraphSymbol,
+  type AskResponse,
   type ImportRepositoryResponse,
   type Repository,
   type SearchResponse,
@@ -112,6 +113,45 @@ export async function mockSearchRepository(id: number, query: string): Promise<S
     }
   }
   return { query: query.trim(), results: results.slice(0, 50), truncated: results.length > 50 };
+}
+
+/** Canned Ask answer citing the first two search hits, so the UI can be exercised without an LLM. */
+export async function mockAskRepository(id: number, question: string): Promise<AskResponse> {
+  await delay(LATENCY_MS * 4);
+  if (!repos.has(id)) throw new ApiError(404, `Repository ${id} not found.`);
+  const hits = (await mockSearchRepository(id, question.split(/\W+/).find((w) => w.length > 3) ?? "cache"))
+    .results.slice(0, 3);
+  const sources = hits.map((h, i) => ({
+    id: `S${i + 1}`,
+    node_id: h.id,
+    file_node_id: h.file_node_id,
+    kind: h.kind,
+    name: h.name,
+    path: h.path,
+    start_line: h.start_line,
+    end_line: h.end_line,
+    url: `https://github.com/example/minicache/blob/main/${h.path}#L${h.start_line}-L${h.end_line}`,
+    cited: i < 2,
+  }));
+  if (sources.length === 0) {
+    return {
+      question,
+      answer: "Mock mode: no matching code, so there is nothing to cite.",
+      answerable: false,
+      sources: [],
+      model: "mock",
+    };
+  }
+  const cites = sources.filter((s) => s.cited).map((s) => `[${s.id}]`).join(" ");
+  return {
+    question,
+    answer: `Mock mode answer. \`${sources[0].name}\` is where this starts ${cites}.
+
+- Set NEXT_PUBLIC_USE_MOCKS=false for real answers.`,
+    answerable: true,
+    sources,
+    model: "mock",
+  };
 }
 
 // --- Fake Python package: "minicache" (src/ layout) ---
