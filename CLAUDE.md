@@ -5,23 +5,27 @@ RepoGraph is a web app that turns a public GitHub repository into an interactive
 **Users:** developers trying to understand code they didn't write (onboarding engineers, students, OSS contributors).
 **Success means:** a user understands an unfamiliar repo faster than by browsing files manually.
 
-## Current phase: Alpha (everything runs locally)
+## Current phase: Final release (everything runs locally)
 
-**Alpha goal:** one end-to-end path works on a laptop: paste a public **Python** repo URL → Celery worker parses it → a file-level import graph renders in the browser.
+The final release for CS 146S is merged into `main`. Sections further down (Graph display, /ask pipeline, Deployment) describe the full design; where the shipped code differs, it says so here or in a note in that section.
 
-In scope for alpha:
-- Backend endpoints: `POST /api/repositories`, `GET /api/repositories/{id}`, `GET /api/repositories/{id}/graph` (returns **all file nodes + resolved `imports` edges**; no `parent` / `focus` params yet).
+Shipped:
+- Backend endpoints: `POST /api/repositories`, `GET /api/repositories/{id}`, `GET /api/repositories/{id}/graph` (returns **all file nodes + resolved `imports` edges**; no `parent` / `focus` params), `GET /api/repositories/{id}/search`, `POST /api/repositories/{id}/ask`.
 - Celery task `parse_repository`: tarball download → safe extract → Tree-sitter parse of `.py` files → write `files`, `nodes` (file/class/function), `edges` (`contains`, `defines`, `imports`).
-- Tables created with `Base.metadata.create_all()` on startup. Alembic comes after alpha.
-- Frontend: URL import form, progress polling, React Flow graph with **dagre** layout (pan/zoom, click a file to see its classes/functions from the graph response), and **visible placeholder panels** for Search and Ask.
-- Basic tests: URL normalization, Python parser + import resolution on a fixture repo.
-- **Done after alpha:** `GET /api/repositories/{id}/search` (case-insensitive substring match over names/paths, ranked; no tsvector yet) wired to the sidebar Search panel. Frontend tests use Vitest + React Testing Library.
-- **Done after alpha:** `POST /api/repositories/{id}/ask` (code in `backend/app/llm/`, UI in `AskPanel`). It differs from the `/ask pipeline` section below: retrieval is keyword scoring over node metadata plus `LIKE` over `files.content` (no tsvector/pg_trgm, no neighbor expansion yet), the provider is Google Gemini by default (`google-genai` SDK, free-tier `gemini-3.5-flash-lite`, JSON output) with Anthropic as an optional alternative (`LLM_PROVIDER=anthropic`; one module per provider in `backend/app/llm/providers/`), and Ask has Redis-backed usage limits (`backend/app/llm/limits.py`: per-client minute/day windows, server-wide daily cap, concurrency semaphore; fails closed if Redis is down; `ASK_*` settings). Citations are validated against the excerpts sent; references are built server-side.
-- **Done after alpha:** client-side focus mode in `GraphView` (selected file + 1-hop imports/importers, compact layout, restores the previous viewport) over the existing full-graph response; no `focus` API param.
+- Tables created with `Base.metadata.create_all()` on startup (no Alembic).
+- Frontend: URL import form, progress polling, React Flow graph with **dagre** layout (pan/zoom, file details panel), Search panel, Ask panel with citation navigation, and focus mode.
+- Search: `GET /api/repositories/{id}/search` (case-insensitive substring match over names/paths, ranked; no tsvector).
+- Ask: `POST /api/repositories/{id}/ask` (code in `backend/app/llm/`, UI in `AskPanel`). It differs from the `/ask pipeline` section below: retrieval is keyword scoring over node metadata plus `LIKE` over `files.content` (no tsvector/pg_trgm, no neighbor expansion yet), the provider is Google Gemini by default (`google-genai` SDK, free-tier `gemini-3.5-flash-lite`, JSON output) with Anthropic as an optional alternative (`LLM_PROVIDER=anthropic`; one module per provider in `backend/app/llm/providers/`), and Ask has Redis-backed usage limits (`backend/app/llm/limits.py`: per-client minute/day windows, server-wide daily cap, concurrency semaphore; fails closed if Redis is down; `ASK_*` settings). Citations are validated against the excerpts sent; references are built server-side.
+- Focus mode: client-side in `GraphView` (selected file + 1-hop imports/importers, compact layout, restores the previous viewport) over the existing full-graph response; no `focus` API param.
+- Tests: pytest (SQLite, eager Celery, fakeredis, mocked GitHub and LLM) and Vitest + React Testing Library; CI runs both on pull requests and pushes to `main`.
 
-Out of scope for alpha. **Do not build these yet:** JS/TS parsing, `calls` edges, drill-down/focus params, `group_edges`, `/nodes/{id}`, rate limiting, Alembic, elkjs, deployment.
+Not built (designed below, but **don't build without agreeing with the team first**): JS/TS parsing, `calls` edges, drill-down/focus API params, `group_edges`, `/nodes/{id}`, rate limiting for endpoints other than Ask, authentication, Alembic, elkjs, deployment.
 
-Test repo for the alpha demo: `https://github.com/pallets/itsdangerous` (small, pure Python, `src/` layout).
+Demo/test repo: `https://github.com/pallets/itsdangerous` (small, pure Python, `src/` layout).
+
+### History: alpha milestone
+
+The alpha goal was one end-to-end path on a laptop: paste a public **Python** repo URL → Celery worker parses it → a file-level import graph renders in the browser. Alpha scope was the first three endpoints above, the `parse_repository` task, `create_all()` tables, the import form, progress polling, the dagre graph with a file details panel, **placeholder panels** for Search and Ask, and basic tests (URL normalization, Python parser + import resolution on a fixture repo). Search, Ask, Ask usage limits, and focus mode were added after alpha.
 
 ## Architecture
 
@@ -76,6 +80,8 @@ Call resolution: check in order, stop at the first match:
 
 ## Graph display
 
+> As shipped: a flat file-level graph (dagre) with a client-side focus mode. Folder grouping, `group_edges`, backend slicing, and elkjs are design only.
+
 - Default view is top-level folders. Clicking expands a folder → files → classes/functions.
 - When groups are collapsed, edges between them are aggregated with a count (e.g. `auth → db (14 imports)`). Aggregates are precomputed by the worker into `group_edges`.
 - Focus mode: one node plus its neighbors to a given depth, used for search results and `/ask` citations.
@@ -83,6 +89,8 @@ Call resolution: check in order, stop at the first match:
 - Frontend layout uses **elkjs in a web worker** (supports nested nodes). Draw `resolved` edges dashed and `exact` edges solid.
 
 ## /ask pipeline
+
+> As shipped: see "Current phase" above (keyword retrieval without tsvector/pg_trgm or neighbor expansion; excerpt ids `S1…` instead of node ids; Redis rate limiting is implemented).
 
 1. Search: Postgres full-text search (`tsvector`) + `pg_trgm` over node names, qualified names, paths, docstrings, and code.
 2. Expand: take the top hits and add 1-hop neighbors (callers, callees, imports).
@@ -157,7 +165,7 @@ docker compose up -d db redis                     # local Postgres + Redis
 
 # backend/
 pip install -r requirements.txt
-uvicorn app.main:app --reload                     # API on :8000 (creates tables on startup during alpha)
+uvicorn app.main:app --reload                     # API on :8000 (creates tables on startup; no Alembic)
 celery -A app.worker.celery_app worker --loglevel=info --concurrency=2
 celery -A app.worker.celery_app flower            # optional job dashboard on :5555
 pytest
@@ -182,7 +190,7 @@ Copy `.env.example` to `.env`. Never commit `.env` or log secrets.
 
 ## Deployment
 
-Not yet. We're in the build phase and everything runs locally (Postgres + Redis in Docker Compose). Do not add deployment config. Planned later: Vercel (frontend), AWS EC2 (API + worker + Redis in Docker), AWS RDS (Postgres).
+Not deployed. The final release runs locally (Postgres + Redis in Docker Compose). Do not add deployment config without agreeing with the team. Possible future hosting: Vercel (frontend), AWS EC2 (API + worker + Redis in Docker), AWS RDS (Postgres).
 
 ## Conventions
 
@@ -202,4 +210,4 @@ Not yet. We're in the build phase and everything runs locally (Postgres + Redis 
 ## Open decisions
 
 - LLM provider: decided: Gemini free tier by default; Anthropic kept as an optional paid alternative.
-- SQLAlchemy vs SQLModel for models (confirm with Alan).
+- Models: SQLAlchemy 2 (as shipped); SQLModel was considered and not adopted.

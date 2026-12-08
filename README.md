@@ -4,7 +4,7 @@ RepoGraph turns a public GitHub repository into an interactive graph of its file
 
 Built for CS 146S (Stanford) by Austin Lieu and Alan Huang.
 
-![RepoGraph showing pallets/itsdangerous: search results in the sidebar, the import graph centered on signer.py, and its classes and functions in the details panel](docs/screenshot.png)
+![RepoGraph analyzing pallets/itsdangerous: code search results for "unsign" and a Gemini-powered Ask Codebase answer with numbered source citations in the left sidebar, the file-level import dependency graph in the center with timed.py selected and its import edges highlighted, and timed.py's classes, functions, imports, and importers in the details panel on the right](docs/screenshot.png)
 
 ## Status
 

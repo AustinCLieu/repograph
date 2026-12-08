@@ -1,6 +1,7 @@
 # RepoGraph backend
 
-FastAPI API + Celery worker. Alpha: parses Python repos into a file-level import graph and serves search and Ask.
+FastAPI API + Celery worker. Parses public Python repositories into a file-level import graph and serves code
+search and Ask Codebase (Gemini by default, with Redis-backed usage limits).
 See the [root README](../README.md) for the full setup guide.
 
 ## Run locally
