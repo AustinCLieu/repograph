@@ -8,7 +8,7 @@ Built for CS 146S (Stanford) by Austin Lieu and Alan Huang.
 
 ## Status
 
-**Alpha.** Everything runs locally. Paste a public **Python** repository URL, a background worker parses it, and the browser shows a file-level import graph you can explore, search, and ask questions about.
+**Final release.** Everything runs locally. Paste a public **Python** repository URL, a background worker parses it, and the browser shows a file-level import graph you can explore, search, and ask questions about.
 
 **Last verified end to end on 2026-12-08** against the full local stack with mocks off: real GitHub API and tarball download, Postgres 16, Redis 8, a Celery worker, the production frontend build (`next build` + `next start`), and the live Gemini API (`gemini-3.5-flash-lite`). A browser test imported a repository that hadn't been parsed before ([pallets-eco/blinker](https://github.com/pallets-eco/blinker)) and checked:
 - invalid-URL and nonexistent-repo errors
