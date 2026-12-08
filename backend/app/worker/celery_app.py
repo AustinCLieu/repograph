@@ -21,14 +21,26 @@ celery_app.conf.update(
 )
 
 
-@worker_ready.connect
-def _on_worker_ready(**_: object) -> None:
+def recover_on_startup() -> None:
+    """Fail rows a dead worker left in `parsing`, and re-enqueue `pending` rows whose queue message may
+    have been lost. Re-enqueueing is safe: the task atomically claims a row, so duplicates are no-ops."""
     from app.db.models import Base
-    from app.db.repositories import fail_stuck_parsing
+    from app.db.repositories import fail_stuck_parsing, pending_repository_ids
     from app.db.session import SessionLocal, engine
+    from app.worker.tasks import parse_repository
 
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         count = fail_stuck_parsing(db)
+        pending = pending_repository_ids(db)
     if count:
         logger.warning("Marked %d repositories stuck in 'parsing' as failed.", count)
+    for repo_id in pending:
+        parse_repository.delay(repo_id)
+    if pending:
+        logger.info("Re-enqueued %d pending repositories: %s", len(pending), pending)
+
+
+@worker_ready.connect
+def _on_worker_ready(**_: object) -> None:
+    recover_on_startup()

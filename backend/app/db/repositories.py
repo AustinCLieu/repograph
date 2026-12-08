@@ -63,6 +63,25 @@ def mark_failed(db: Session, repository_id: int, message: str) -> None:
     db.commit()
 
 
+def claim_for_parsing(db: Session, repository_id: int) -> bool:
+    """Atomically move a repository from `pending` to `parsing`. Returns False if another delivery of the
+    task already claimed it (or it is ready/failed), so duplicate deliveries never run concurrently."""
+    result = db.execute(
+        update(Repository)
+        .where(Repository.id == repository_id, Repository.status == "pending")
+        .values(status="parsing", error=None, files_parsed=0, files_total=0)
+    )
+    db.commit()
+    return result.rowcount == 1
+
+
+def pending_repository_ids(db: Session) -> list[int]:
+    """Rows waiting for a worker. Their queue message may have been lost (e.g. Redis restarted)."""
+    return list(
+        db.scalars(select(Repository.id).where(Repository.status == "pending").order_by(Repository.id))
+    )
+
+
 def fail_stuck_parsing(db: Session) -> int:
     """On worker startup, mark rows stuck in `parsing` (from a dead worker) failed so users can retry."""
     result = db.execute(

@@ -1,15 +1,23 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { Graph, GraphNode } from "@/lib/api";
 import styles from "./DetailsPanel.module.css";
 
 interface DetailsPanelProps {
   graph: Graph;
   file: GraphNode;
+  /** Class/function to highlight (e.g. chosen from search). */
+  highlightSymbolId?: number | null;
   onSelect: (id: number | null) => void;
 }
 
-export default function DetailsPanel({ graph, file, onSelect }: DetailsPanelProps) {
+export default function DetailsPanel({ graph, file, highlightSymbolId = null, onSelect }: DetailsPanelProps) {
+  const highlightRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    highlightRef.current?.scrollIntoView({ block: "nearest" });
+  }, [highlightSymbolId, file.id]);
+
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const imports = graph.edges.filter((e) => e.source === file.id).map((e) => byId.get(e.target));
   const importedBy = graph.edges.filter((e) => e.target === file.id).map((e) => byId.get(e.source));
@@ -34,7 +42,12 @@ export default function DetailsPanel({ graph, file, onSelect }: DetailsPanelProp
         ) : (
           <ul className={styles.list}>
             {symbols.map((s) => (
-              <li key={s.id} className={styles.symbol}>
+              <li
+                key={s.id}
+                ref={s.id === highlightSymbolId ? highlightRef : undefined}
+                className={`${styles.symbol} ${s.id === highlightSymbolId ? styles.highlight : ""}`}
+                aria-current={s.id === highlightSymbolId ? "true" : undefined}
+              >
                 <span className={`${styles.badge} ${s.kind === "class" ? styles.cls : styles.fn}`}>
                   {s.kind === "class" ? "class" : "def"}
                 </span>

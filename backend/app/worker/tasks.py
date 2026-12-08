@@ -6,7 +6,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 
 from app.config import get_settings
 from app.db.models import Repository
-from app.db.repositories import clear_repository_graph
+from app.db.repositories import claim_for_parsing, clear_repository_graph
 from app.db.session import SessionLocal
 from app.github.archive import UnsafeArchiveError, safe_extract
 from app.github.client import GitHubError, download_tarball
@@ -22,18 +22,15 @@ def parse_repository(repo_id: int) -> None:
     """Download, extract, and parse one repository. Safe to re-run: clears partial output first."""
     settings = get_settings()
     with SessionLocal() as db:
-        repo = db.get(Repository, repo_id)
-        if repo is None:
-            logger.warning("parse_repository: repository %s does not exist", repo_id)
+        if not claim_for_parsing(db, repo_id):
+            # Missing, already parsing (duplicate delivery), ready, or failed: nothing to do.
+            logger.info("parse_repository: repository %s is not pending; skipping", repo_id)
             return
-        if repo.status == "ready":
-            return  # duplicate delivery
+        repo = db.get(Repository, repo_id)
+        if repo is None:  # pragma: no cover - the claim just matched this row
+            return
 
         try:
-            repo.status = "parsing"
-            repo.error = None
-            repo.files_parsed = 0
-            repo.files_total = 0
             clear_repository_graph(db, repo_id)
             db.commit()
 

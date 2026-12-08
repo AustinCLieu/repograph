@@ -158,3 +158,40 @@ def test_relative_import_beyond_root_is_dropped() -> None:
 def test_self_import_is_dropped() -> None:
     index = ModuleIndex(["pkg/__init__.py", "pkg/a.py"])
     assert index.resolve("pkg/a.py", ImportRef(module="pkg.a", level=0)) == set()
+
+
+def test_overload_stubs_are_replaced_by_the_implementation() -> None:
+    source = b'''import typing as t
+from typing import overload
+
+
+class Signer:
+    @t.overload
+    def unsign(self, value: str, flag: t.Literal[False] = False) -> bytes: ...
+
+    @t.overload
+    def unsign(self, value: str, flag: t.Literal[True]) -> tuple: ...
+
+    def unsign(self, value, flag=False):
+        """Real implementation."""
+        return value
+
+
+@overload
+def load(x: int) -> int: ...
+@overload
+def load(x: str) -> str: ...
+def load(x):
+    return x
+
+
+@overload
+def only_stub(x: int) -> int: ...
+'''
+    by_name = {s.qualified: s for s in parse_python(source).symbols}
+    assert list(by_name) == ["Signer", "Signer.unsign", "load", "only_stub"]
+    unsign = by_name["Signer.unsign"]
+    assert (unsign.start_line, unsign.end_line, unsign.docstring) == (12, 14, "Real implementation.")
+    assert (by_name["load"].start_line, by_name["load"].end_line) == (21, 22)
+    # With no implementation, the stub is still listed.
+    assert by_name["only_stub"].start_line == 25
