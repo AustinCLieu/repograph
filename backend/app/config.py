@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +33,12 @@ class Settings(BaseSettings):
     llm_provider: Literal["gemini", "anthropic"] = "gemini"
     llm_max_output_tokens: int = 8000  # includes the model's thinking
     llm_timeout_seconds: float = 45.0  # per attempt; one retry at most
+
+    # Ask usage protection (enforced in Redis; Ask is refused if Redis is down). Limits can't be disabled.
+    ask_rate_limit_per_minute: int = Field(default=5, ge=1)  # per client
+    ask_rate_limit_per_day: int = Field(default=50, ge=1)  # per client, UTC day
+    ask_global_limit_per_day: int = Field(default=500, ge=1)  # whole server, UTC day
+    ask_max_concurrent: int = Field(default=2, ge=1)  # simultaneous LLM requests, whole server
 
     # Google Gemini (default). gemini-3.5-flash-lite is stable and available on the free tier.
     gemini_api_key: SecretStr | None = None

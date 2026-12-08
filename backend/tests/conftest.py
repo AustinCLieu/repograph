@@ -16,14 +16,17 @@ os.environ["ANTHROPIC_API_KEY"] = ""
 import tarfile  # noqa: E402
 from collections.abc import Iterator  # noqa: E402
 
+import fakeredis  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app.api.repositories as api_module  # noqa: E402
 import app.worker.tasks as tasks_module  # noqa: E402
+from app.config import get_settings  # noqa: E402
 from app.db.models import Base  # noqa: E402
 from app.db.session import engine  # noqa: E402
 from app.github.client import GitHubError  # noqa: E402
+from app.llm.limits import AskLimiter  # noqa: E402
 from app.main import app  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -36,10 +39,20 @@ def sample_repo() -> Path:
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def fake_redis() -> fakeredis.FakeRedis:
+    """In-memory Redis for Ask's usage limiter (fresh per test)."""
+    return fakeredis.FakeRedis()
+
+
+@pytest.fixture
+def client(fake_redis: fakeredis.FakeRedis) -> Iterator[TestClient]:
     Base.metadata.drop_all(engine)
-    with TestClient(app) as c:
-        yield c
+    app.dependency_overrides[api_module.get_ask_limiter] = lambda: AskLimiter(fake_redis, get_settings())
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        app.dependency_overrides.pop(api_module.get_ask_limiter, None)
 
 
 @pytest.fixture

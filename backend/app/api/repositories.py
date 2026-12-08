@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -11,8 +11,10 @@ from app.db.search import MAX_QUERY_LENGTH, search_nodes
 from app.db.session import get_db
 from app.github.client import GitHubError, get_latest_commit
 from app.github.urls import InvalidRepositoryUrl, normalize_github_url
+from app.llm import client as llm_client
 from app.llm.ask import answer_question
 from app.llm.client import LLMError, LLMNotConfiguredError
+from app.llm.limits import AskLimiter, AskLimiterUnavailable, AskLimitExceeded, client_key, get_redis
 from app.schemas import (
     AskOut,
     AskRequest,
@@ -90,11 +92,34 @@ def search(
     return search_nodes(db, repository_id, q, limit)
 
 
+def get_ask_limiter() -> AskLimiter:
+    settings = get_settings()
+    return AskLimiter(get_redis(settings), settings)
+
+
 @router.post("/{repository_id}/ask", response_model=AskOut)
-def ask(repository_id: int, body: AskRequest, db: Session = Depends(get_db)) -> AskOut:
+def ask(
+    repository_id: int,
+    body: AskRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    limiter: AskLimiter = Depends(get_ask_limiter),
+) -> AskOut:
     repo = _get_ready_or_error(db, repository_id)
+    settings = get_settings()
+    # Refuse unconfigured servers before counting usage, so a missing key doesn't eat anyone's quota.
+    if not llm_client.is_configured(settings):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, llm_client.not_configured_message(settings))
     try:
-        return answer_question(db, repo, body.question, get_settings())
+        limiter.check_rate(client_key(request.client.host if request.client else None))
+        with limiter.slot():
+            return answer_question(db, repo, body.question, settings)
+    except AskLimitExceeded as exc:
+        raise HTTPException(
+            exc.status_code, exc.message, headers={"Retry-After": str(exc.retry_after)}
+        ) from exc
+    except AskLimiterUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.message) from exc
     except LLMNotConfiguredError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.message) from exc
     except LLMError as exc:
