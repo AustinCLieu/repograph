@@ -1,13 +1,13 @@
 # RepoGraph backend
 
-FastAPI API + Celery worker. Alpha: parses Python repos into a file-level import graph and serves search.
+FastAPI API + Celery worker. Alpha: parses Python repos into a file-level import graph and serves search and Ask.
 See the [root README](../README.md) for the full setup guide.
 
 ## Run locally
 
 ```bash
 # repo root
-cp .env.example .env              # add GITHUB_TOKEN
+cp .env.example .env              # add GITHUB_TOKEN, and LLM_API_KEY for Ask
 docker compose up -d db redis
 
 # backend/
@@ -38,7 +38,7 @@ DATABASE_URL=sqlite:///./dev.db CELERY_TASK_ALWAYS_EAGER=true REDIS_URL=memory:/
 ## Test and lint
 
 ```bash
-pytest                       # SQLite + eager Celery + mocked GitHub; no services needed
+pytest                       # SQLite + eager Celery + mocked GitHub and LLM; no services or keys needed
 ruff check . && ruff format .
 ```
 
@@ -50,3 +50,9 @@ ruff check . && ruff format .
 - `app/parser/`: file filters, Tree-sitter extraction, import resolution
 - `app/db/`: models, session, repository, graph, and search queries
 - `app/worker/`: Celery app, `parse_repository` task, indexer that writes files/nodes/edges
+- `app/llm/`: Ask: `retrieval.py` (keyword retrieval + excerpt packing), `prompt.py` (system prompt, escaping),
+  `client.py` (Anthropic SDK call, error mapping), `ask.py` (orchestration, citation validation)
+
+Ask needs `LLM_API_KEY` (or `ANTHROPIC_API_KEY`); without it `POST /api/repositories/{id}/ask` returns 503
+and everything else works. Optional: `LLM_MODEL`, `LLM_EFFORT`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_SECONDS`,
+`LLM_REFUSAL_FALLBACK` (see `.env.example`).

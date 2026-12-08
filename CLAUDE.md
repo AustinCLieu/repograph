@@ -16,8 +16,10 @@ In scope for alpha:
 - Frontend: URL import form, progress polling, React Flow graph with **dagre** layout (pan/zoom, click a file to see its classes/functions from the graph response), and **visible placeholder panels** for Search and Ask.
 - Basic tests: URL normalization, Python parser + import resolution on a fixture repo.
 - **Done after alpha:** `GET /api/repositories/{id}/search` (case-insensitive substring match over names/paths, ranked; no tsvector yet) wired to the sidebar Search panel. Frontend tests use Vitest + React Testing Library.
+- **Done after alpha:** `POST /api/repositories/{id}/ask` (code in `backend/app/llm/`, UI in `AskPanel`). It differs from the `/ask pipeline` section below: retrieval is keyword scoring over node metadata plus `LIKE` over `files.content` (no tsvector/pg_trgm, no neighbor expansion yet), the provider is Anthropic (`anthropic` SDK, structured JSON output), and there is **no Redis rate limiting yet**. Citations are validated against the excerpts sent; references are built server-side.
+- **Done after alpha:** client-side focus mode in `GraphView` (selected file + 1-hop imports/importers, compact layout, restores the previous viewport) over the existing full-graph response; no `focus` API param.
 
-Out of scope for alpha. **Do not build these yet:** JS/TS parsing, `calls` edges, drill-down/focus params, `group_edges`, `/ask`, `/nodes/{id}`, rate limiting, Alembic, elkjs, deployment.
+Out of scope for alpha. **Do not build these yet:** JS/TS parsing, `calls` edges, drill-down/focus params, `group_edges`, `/nodes/{id}`, rate limiting, Alembic, elkjs, deployment.
 
 Test repo for the alpha demo: `https://github.com/pallets/itsdangerous` (small, pure Python, `src/` layout).
 
@@ -175,7 +177,7 @@ Copy `.env.example` to `.env`. Never commit `.env` or log secrets.
 - `DATABASE_URL`: Postgres connection string
 - `REDIS_URL`: Redis connection string (Celery broker + rate limiting)
 - `GITHUB_TOKEN`: personal access token
-- `LLM_API_KEY`: OpenAI or Anthropic key
+- `LLM_API_KEY`: Anthropic key for Ask (`ANTHROPIC_API_KEY` also accepted). Optional: `LLM_MODEL`, `LLM_EFFORT`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_SECONDS`, `LLM_REFUSAL_FALLBACK`
 - `NEXT_PUBLIC_API_URL`: backend URL for the frontend
 
 ## Deployment
@@ -199,5 +201,5 @@ Not yet. We're in the build phase and everything runs locally (Postgres + Redis 
 
 ## Open decisions
 
-- LLM provider (OpenAI vs Anthropic).
+- LLM provider: Ask is implemented with Anthropic (Claude). Confirm with the team before switching.
 - SQLAlchemy vs SQLModel for models (confirm with Alan).
