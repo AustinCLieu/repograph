@@ -96,9 +96,6 @@ def ask(repository_id: int, body: AskRequest, db: Session = Depends(get_db)) -> 
     try:
         return answer_question(db, repo, body.question, get_settings())
     except LLMNotConfiguredError as exc:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Ask is not configured on this server. Set LLM_API_KEY in .env and restart the API.",
-        ) from exc
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.message) from exc
     except LLMError as exc:
         raise HTTPException(exc.status_code, exc.message) from exc

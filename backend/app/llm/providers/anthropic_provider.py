@@ -1,12 +1,12 @@
-"""Anthropic Claude client for Ask: one structured-output request, with provider errors mapped to
-user-facing messages. The API key comes from settings (LLM_API_KEY / ANTHROPIC_API_KEY) and is never logged.
-"""
+"""Anthropic Claude provider (optional; LLM_PROVIDER=anthropic). One structured-output Messages request with
+provider errors mapped to user-facing messages."""
 
 import logging
 
 import anthropic
 
 from app.config import Settings
+from app.llm.errors import LLMError
 
 logger = logging.getLogger(__name__)
 
@@ -21,55 +21,35 @@ _FALLBACK_MODELS = {
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
-class LLMNotConfiguredError(Exception):
-    """No API key is configured, so Ask is unavailable."""
-
-
-class LLMError(Exception):
-    """A provider failure with a user-facing message and the HTTP status our API should return."""
-
-    def __init__(self, status_code: int, message: str):
-        super().__init__(message)
-        self.status_code = status_code
-        self.message = message
-
-
-def is_configured(settings: Settings) -> bool:
-    return bool(settings.llm_api_key and settings.llm_api_key.get_secret_value().strip())
-
-
-def _make_client(settings: Settings) -> anthropic.Anthropic:
-    if not is_configured(settings):
-        raise LLMNotConfiguredError
-    return anthropic.Anthropic(
-        api_key=settings.llm_api_key.get_secret_value().strip(),  # type: ignore[union-attr]
+def complete_json(settings: Settings, api_key: str, system: str, user: str, schema: dict) -> str:
+    client = anthropic.Anthropic(
+        api_key=api_key,
         timeout=settings.llm_timeout_seconds,
         max_retries=1,  # bounds total wait at about 2x the timeout
     )
-
-
-def complete_json(settings: Settings, system: str, user: str, schema: dict) -> str:
-    """Send one request constrained to `schema`; return the JSON text. Raises LLMError on any failure."""
-    client = _make_client(settings)
+    model = settings.anthropic_model
     params: dict = {
-        "model": settings.llm_model,
+        "model": model,
         "max_tokens": settings.llm_max_output_tokens,
         "system": system,
         "messages": [{"role": "user", "content": user}],
-        "output_config": {"effort": settings.llm_effort, "format": {"type": "json_schema", "schema": schema}},
+        "output_config": {
+            "effort": settings.anthropic_effort,
+            "format": {"type": "json_schema", "schema": schema},
+        },
     }
-    use_fallback = settings.llm_refusal_fallback and settings.llm_model in _FALLBACK_MODELS
+    use_fallback = settings.anthropic_refusal_fallback and model in _FALLBACK_MODELS
     try:
         if use_fallback:
             response = client.beta.messages.create(**params, betas=[_FALLBACK_BETA], fallbacks="default")
         else:
             response = client.messages.create(**params)
     except anthropic.AuthenticationError as exc:
-        raise LLMError(502, "The LLM provider rejected the API key. Check LLM_API_KEY.") from exc
+        raise LLMError(502, "The LLM provider rejected the API key. Check ANTHROPIC_API_KEY.") from exc
     except anthropic.PermissionDeniedError as exc:
-        raise LLMError(502, "The API key isn't allowed to use this model. Check LLM_MODEL.") from exc
+        raise LLMError(502, "The API key isn't allowed to use this model. Check ANTHROPIC_MODEL.") from exc
     except anthropic.NotFoundError as exc:
-        raise LLMError(502, f"The model {settings.llm_model!r} was not found. Check LLM_MODEL.") from exc
+        raise LLMError(502, f"The model {model!r} was not found. Check ANTHROPIC_MODEL.") from exc
     except anthropic.RateLimitError as exc:
         raise LLMError(503, "The LLM provider is rate limiting requests. Try again in a minute.") from exc
     except anthropic.BadRequestError as exc:

@@ -65,7 +65,7 @@ def _url(repo: Repository, ex: Excerpt) -> str:
 
 def answer_question(db: Session, repo: Repository, question: str, settings: Settings) -> AskOut:
     if not llm_client.is_configured(settings):
-        raise llm_client.LLMNotConfiguredError
+        raise llm_client.LLMNotConfiguredError(llm_client.not_configured_message(settings))
 
     retrieval = retrieve(db, repo.id, question)
     label = f"{repo.owner}/{repo.name} at commit {repo.commit_hash[:7]}"
@@ -107,5 +107,5 @@ def answer_question(db: Session, repo: Repository, question: str, settings: Sett
         # With no excerpts at all, nothing can be grounded regardless of what the model claims.
         answerable=output.answerable and bool(retrieval.excerpts),
         sources=sources,
-        model=settings.llm_model,
+        model=llm_client.model_name(settings),
     )

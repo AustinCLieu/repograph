@@ -7,7 +7,7 @@ See the [root README](../README.md) for the full setup guide.
 
 ```bash
 # repo root
-cp .env.example .env              # add GITHUB_TOKEN, and LLM_API_KEY for Ask
+cp .env.example .env              # add GITHUB_TOKEN, and GEMINI_API_KEY for Ask
 docker compose up -d db redis
 
 # backend/
@@ -51,8 +51,10 @@ ruff check . && ruff format .
 - `app/db/`: models, session, repository, graph, and search queries
 - `app/worker/`: Celery app, `parse_repository` task, indexer that writes files/nodes/edges
 - `app/llm/`: Ask: `retrieval.py` (keyword retrieval + excerpt packing), `prompt.py` (system prompt, escaping),
-  `client.py` (Anthropic SDK call, error mapping), `ask.py` (orchestration, citation validation)
+  `client.py` (provider selection and key check), `providers/gemini_provider.py` (default, `google-genai` SDK) and
+  `providers/anthropic_provider.py` (optional), `errors.py`, `ask.py` (orchestration, citation validation)
 
-Ask needs `LLM_API_KEY` (or `ANTHROPIC_API_KEY`); without it `POST /api/repositories/{id}/ask` returns 503
-and everything else works. Optional: `LLM_MODEL`, `LLM_EFFORT`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_SECONDS`,
-`LLM_REFUSAL_FALLBACK` (see `.env.example`).
+Ask needs `GEMINI_API_KEY` (free at https://aistudio.google.com/apikey); without it
+`POST /api/repositories/{id}/ask` returns 503 and everything else works. Optional: `GEMINI_MODEL`,
+`LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_SECONDS`, or `LLM_PROVIDER=anthropic` with `ANTHROPIC_API_KEY`
+(see `.env.example`).

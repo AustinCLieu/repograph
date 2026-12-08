@@ -42,7 +42,7 @@ function response(overrides: Partial<AskResponse> = {}): AskResponse {
     answer: "`Signer.unsign` raises `BadSignature` when the signature doesn't match [S1].",
     answerable: true,
     sources: [UNSIGN, EXC],
-    model: "claude-opus-5-5",
+    model: "gemini-3.5-flash-lite",
     ...overrides,
   };
 }
@@ -101,7 +101,7 @@ describe("AskPanel", () => {
     // Rendered as inline code in the answer and again in the sources list.
     const codes = within(answer).getAllByText("Signer.unsign");
     expect(codes.map((c) => c.tagName)).toEqual(["CODE", "CODE"]);
-    expect(within(answer).getByText("Answered by claude-opus-5-5")).toBeTruthy();
+    expect(within(answer).getByText("Answered by gemini-3.5-flash-lite")).toBeTruthy();
 
     // Citation marker -> selects the source in the graph.
     const cite = within(answer).getByRole("button", { name: /Source 1: src\/itsdangerous\/signer.py lines 244-256/ });
@@ -133,7 +133,7 @@ describe("AskPanel", () => {
 
   it("shows the API error and lets the user retry", async () => {
     ask.mockRejectedValueOnce(
-      new ApiError(503, "Ask is not configured on this server. Set LLM_API_KEY in .env and restart the API."),
+      new ApiError(503, "Ask is not configured on this server. Set GEMINI_API_KEY in .env and restart the API."),
     );
     ask.mockResolvedValueOnce(response());
     const { button, typeQuestion } = setup();
@@ -141,7 +141,7 @@ describe("AskPanel", () => {
     fireEvent.click(button);
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Set LLM_API_KEY");
+    expect(alert.textContent).toContain("Set GEMINI_API_KEY");
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Answer")).toBeTruthy();
     expect(ask).toHaveBeenCalledTimes(2);

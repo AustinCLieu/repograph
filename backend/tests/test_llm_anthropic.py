@@ -1,4 +1,5 @@
-"""app.llm.client against a fake Anthropic SDK client: request shape, error mapping, response checks."""
+"""The optional Anthropic provider (LLM_PROVIDER=anthropic) against a fake SDK client: request shape, error
+mapping, response checks. Calls go through app.llm.client so provider selection is exercised too."""
 
 import logging
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
-import app.llm.client as client_module
+import app.llm.providers.anthropic_provider as provider_module
 from app.config import Settings
 from app.llm.client import LLMError, LLMNotConfiguredError, complete_json
 
@@ -17,7 +18,7 @@ REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 
 def _settings(**overrides) -> Settings:
-    values = {"llm_api_key": SecretStr("sk-test-secret"), **overrides}
+    values = {"llm_provider": "anthropic", "anthropic_api_key": SecretStr("sk-test-secret"), **overrides}
     return Settings(_env_file=None, **values)
 
 
@@ -52,7 +53,7 @@ class FakeAnthropic:
 def fake(monkeypatch: pytest.MonkeyPatch) -> type[FakeAnthropic]:
     FakeAnthropic.instances = []
     FakeAnthropic.result = _response()
-    monkeypatch.setattr(client_module.anthropic, "Anthropic", FakeAnthropic)
+    monkeypatch.setattr(provider_module.anthropic, "Anthropic", FakeAnthropic)
     return FakeAnthropic
 
 
@@ -75,7 +76,7 @@ def test_request_shape_with_refusal_fallback(fake: type[FakeAnthropic]) -> None:
 
 @pytest.mark.parametrize(
     "overrides",
-    [{"llm_refusal_fallback": False}, {"llm_model": "claude-haiku-5-5"}],
+    [{"anthropic_refusal_fallback": False}, {"anthropic_model": "claude-haiku-5-5"}],
 )
 def test_plain_endpoint_when_fallback_disabled_or_unsupported(fake: type[FakeAnthropic], overrides) -> None:
     complete_json(_settings(**overrides), "S", "U", SCHEMA)
@@ -94,8 +95,8 @@ def test_ignores_non_text_blocks(fake: type[FakeAnthropic]) -> None:
 
 @pytest.mark.parametrize("key", [None, SecretStr(""), SecretStr("  ")])
 def test_missing_key_raises_not_configured(fake: type[FakeAnthropic], key) -> None:
-    with pytest.raises(LLMNotConfiguredError):
-        complete_json(_settings(llm_api_key=key), "S", "U", SCHEMA)
+    with pytest.raises(LLMNotConfiguredError, match="ANTHROPIC_API_KEY"):
+        complete_json(_settings(anthropic_api_key=key, gemini_api_key=SecretStr("other")), "S", "U", SCHEMA)
     assert fake.instances == []
 
 

@@ -7,7 +7,8 @@ httpx==0.28.1
 pydantic-settings==2.16.2
 tree-sitter==0.26.0
 tree-sitter-python==0.25.0
-anthropic==2.13.0
+google-genai==3.8.0
+anthropic==2.13.0          # optional: only loaded when LLM_PROVIDER=anthropic
 
 # dev
 pytest==9.2.0

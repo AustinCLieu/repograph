@@ -37,7 +37,7 @@ These are designed (see [CLAUDE.md](CLAUDE.md)) but **not implemented**:
 ```
  Next.js frontend ──REST/JSON──▶ FastAPI backend ──▶ GitHub API (commit sha, tarball)
   (React Flow + dagre)              │   │   │
-                                    │   │   └──▶ Anthropic API (Ask only: answers from retrieved excerpts)
+                                    │   │   └──▶ Gemini API (Ask only: answers from retrieved excerpts)
                                     │   └──▶ PostgreSQL  (repo status, files + source, nodes, edges)
                                     ▼                ▲
                                   Redis ──jobs──▶ Celery worker
@@ -74,25 +74,32 @@ Ask is retrieval followed by a single LLM call. It uses no vector database or em
 
 1. **Retrieve** (`backend/app/llm/retrieval.py`). The question is split into identifier-like terms. `Signer.unsign`, `snake_case` and `camelCase` parts, and anything in `` `backticks` `` all count, and common English words are dropped. Classes, functions, and files are scored by name, qualified name, path, docstring, and source text. Library code ranks above tests unless the question is about tests.
 2. **Pack.** The best matches become numbered excerpts (`S1`, `S2`, …) sliced from the stored file contents, with real line numbers. Limits: 12 excerpts, 150 lines each, about 48k characters in total. Long classes contribute only their header. The model also gets the repo's list of Python file paths for orientation, which it can't cite. Broad questions with no matching terms ("What does this repo do?") fall back to the package entry points.
-3. **Answer** (`backend/app/llm/prompt.py`, `client.py`). Claude gets the excerpts and the question and must answer only from the excerpts, cite them as `[S1]`, and set `answerable: false` when they're not enough. The output is structured JSON (`answer`, `cited_sources`, `answerable`).
+3. **Answer** (`backend/app/llm/prompt.py`, `client.py`, `providers/`). The model gets the excerpts and the question and must answer only from the excerpts, cite them as `[S1]`, and set `answerable: false` when they're not enough. The output is structured JSON (`answer`, `cited_sources`, `answerable`).
 4. **Validate** (`backend/app/llm/ask.py`). Any citation to an excerpt the server didn't send is removed from the answer. Source paths, line ranges, and GitHub links are built from the server's own excerpt records, never from model output. Links point at the analyzed commit (`/blob/{sha}/path#L10-L42`).
 
 **Security.** Repository code and the question are untrusted input. They're wrapped in tags, and any tag-like text inside them is escaped, so a file can't close its own excerpt and inject instructions. The system prompt tells the model to treat their contents as data. Repository code is never executed. The answer is rendered as plain text with inline code and citation buttons, never as HTML, and only `https://github.com` links are shown.
 
-**Limits and failures.** Questions are capped at 1,000 characters and answers at about 6,000. Output is capped at `LLM_MAX_OUTPUT_TOKENS`, and each call times out after `LLM_TIMEOUT_SECONDS` with one retry. Each failure returns a clear status with a message, which the UI shows with a **Try again** button:
+**Limits and failures.** Questions are capped at 1,000 characters and answers at about 6,000. Output is capped at `LLM_MAX_OUTPUT_TOKENS`, and each call times out after `LLM_TIMEOUT_SECONDS`. Timeouts and 5xx errors are retried once; rate limits (429) are not, so a free-tier quota isn't spent on retries. Each failure returns a clear status with a message, which the UI shows with a **Try again** button:
 
 | Situation | Response |
 |---|---|
 | No API key configured | `503` "Ask is not configured on this server" |
-| Provider rate limit | `503` |
+| Provider rate limit or quota used up (429) | `503` |
 | Timeout | `504` |
-| Rejected key, provider outage, refusal, truncated or malformed output | `502` |
+| Rejected key, unknown model, provider outage, safety block or refusal, truncated or malformed output | `502` |
 | Repository not ready | `409` |
 | Unknown repository | `404` |
 
 **Scope.** Only Python files are stored, so Ask can't see READMEs, docs, or configuration files and will say so. It has no memory of previous questions. Answers are generated text and can be wrong. Use the citations to check them.
 
-**Provider.** Anthropic Claude through the official `anthropic` Python SDK. The default model is `claude-opus-5-5` at `medium` effort. On models that support it, requests opt into Anthropic's server-side refusal fallback (a beta), which retries a declined request on a fallback model. Set `LLM_REFUSAL_FALLBACK=false` to turn it off.
+**Provider.** Google Gemini through Google's official `google-genai` SDK, using `gemini-3.5-flash-lite` by default. It's a stable model that's free on the Gemini API free tier, and Google's docs point new projects to it. Other free-tier text models (for example `gemini-3.8-flash`, which is free only through December 31, 2026 under Google's current pricing) can be selected with `GEMINI_MODEL`. Check [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) for the current list.
+
+Free-tier caveats:
+- Quotas are per Google Cloud project, per minute and per day, and are shown at [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit). When one is used up, Ask returns a 503 asking you to try again later.
+- On the free tier, Google may use prompts and responses to improve its products. RepoGraph only analyzes public repositories, but don't put anything sensitive in questions.
+- The free tier isn't offered in every region. If it's unavailable, Gemini returns an error that Ask reports as such.
+
+Anthropic Claude remains available as an optional, paid alternative: set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. Each provider is one module in `backend/app/llm/providers/`. Retrieval, prompts, citation validation, and the API response are identical for both.
 
 ## Local setup
 
@@ -102,7 +109,7 @@ Ask is retrieval followed by a single LLM call. It uses no vector database or em
 - Node.js 20+
 - PostgreSQL 16 and Redis **6.2 or newer** (Celery's Redis transport uses `ZADD ... GT`). The easiest way to get both is Docker (`docker compose`). Without Docker, any local Postgres plus Redis ≥ 6.2 on the default ports works. Note that the old native Windows Redis 5 port is too old.
 - A GitHub personal access token (optional but recommended; no scopes needed). Without one, GitHub allows 60 API requests/hour, and each import uses 2.
-- An Anthropic API key for Ask (optional). Everything else works without one, and Ask shows a "not configured" message.
+- A Gemini API key for Ask (optional, free): create one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey); no billing account is needed for the free tier. Everything else works without one, and Ask shows a "not configured" message.
 
 ### 1. Start Postgres and Redis
 
@@ -115,7 +122,7 @@ This starts Postgres on `localhost:5432` (user, password, and database all `repo
 ### 2. Configure environment
 
 ```bash
-cp .env.example .env                       # then set GITHUB_TOKEN (and LLM_API_KEY for Ask)
+cp .env.example .env                       # then set GITHUB_TOKEN (and GEMINI_API_KEY for Ask)
 cp frontend/.env.example frontend/.env.local
 ```
 
@@ -158,12 +165,15 @@ To work on the UI without the backend, set `NEXT_PUBLIC_USE_MOCKS=true` in `fron
 | `REDIS_URL` | `.env` | `redis://localhost:6379/0` | Celery broker |
 | `GITHUB_TOKEN` | `.env` | *(empty)* | GitHub token: 5,000 requests/hour instead of 60 |
 | `CORS_ORIGINS` | `.env` | `http://localhost:3000` | Comma-separated origins allowed to call the API |
-| `LLM_API_KEY` | `.env` | *(empty)* | Anthropic API key for Ask (`ANTHROPIC_API_KEY` also works). Without it, Ask returns 503 and the rest of the app works |
-| `LLM_MODEL` | `.env` | `claude-opus-5-5` | Claude model used for Ask |
-| `LLM_EFFORT` | `.env` | `medium` | `low` / `medium` / `high` / `xhigh` / `max`: higher is more thorough but slower and costlier |
-| `LLM_MAX_OUTPUT_TOKENS` | `.env` | `8000` | Output cap per answer |
-| `LLM_TIMEOUT_SECONDS` | `.env` | `45` | Per-request timeout (one retry) |
-| `LLM_REFUSAL_FALLBACK` | `.env` | `true` | Use Anthropic's server-side refusal fallback (beta) on supported models |
+| `GEMINI_API_KEY` | `.env` | *(empty)* | Gemini API key for Ask. Without it, Ask returns 503 and the rest of the app works |
+| `GEMINI_MODEL` | `.env` | `gemini-3.5-flash-lite` | Gemini model used for Ask |
+| `LLM_PROVIDER` | `.env` | `gemini` | `gemini` or `anthropic` |
+| `LLM_MAX_OUTPUT_TOKENS` | `.env` | `8000` | Output cap per answer (includes thinking tokens) |
+| `LLM_TIMEOUT_SECONDS` | `.env` | `45` | Per-attempt timeout (one retry on timeouts and 5xx) |
+| `ANTHROPIC_API_KEY` | `.env` | *(empty)* | Only with `LLM_PROVIDER=anthropic` |
+| `ANTHROPIC_MODEL` | `.env` | `claude-opus-5-5` | Only with `LLM_PROVIDER=anthropic` |
+| `ANTHROPIC_EFFORT` | `.env` | `medium` | Only with `LLM_PROVIDER=anthropic`: `low` / `medium` / `high` / `xhigh` / `max` |
+| `ANTHROPIC_REFUSAL_FALLBACK` | `.env` | `true` | Only with `LLM_PROVIDER=anthropic`: server-side refusal fallback (beta) on supported models |
 | `NEXT_PUBLIC_API_URL` | `frontend/.env.local` | `http://localhost:8000` | Backend URL used by the browser |
 | `NEXT_PUBLIC_USE_MOCKS` | `frontend/.env.local` | `false` | `true` serves fake data from `lib/mocks.ts` |
 
@@ -208,7 +218,7 @@ backend/
     parser/       file filters, Tree-sitter extraction, import resolution
     db/           SQLAlchemy models, session, repository / graph / search queries
     worker/       Celery app, parse_repository task, indexer
-    llm/          Ask: retrieval, prompt building, Anthropic client, answer validation
+    llm/          Ask: retrieval, prompt building, provider selection (providers/: Gemini, Anthropic), answer validation
   tests/          pytest suite + fixtures/sample_repo
 frontend/
   app/            Next.js App Router page

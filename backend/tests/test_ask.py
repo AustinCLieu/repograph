@@ -28,7 +28,7 @@ def repo_id(client: TestClient, github: dict[str, int]) -> int:
 
 @pytest.fixture
 def configured(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "llm_api_key", SecretStr("test-key"))
+    monkeypatch.setattr(get_settings(), "gemini_api_key", SecretStr("test-key"))
 
 
 @pytest.fixture
@@ -196,7 +196,7 @@ def test_ask_returns_grounded_answer_with_references(client: TestClient, repo_id
     assert body["question"] == "What does Engine.run do?"
     assert body["answer"] == "`Engine.run` returns `utils.helper(self.name)` [S1]."
     assert body["answerable"] is True
-    assert body["model"] == get_settings().llm_model
+    assert body["model"] == "gemini-3.5-flash-lite"  # the configured provider's model
     first = body["sources"][0]
     assert first == {
         "id": "S1",
@@ -296,11 +296,29 @@ def test_ask_without_api_key_is_a_503_and_never_calls_the_provider(
     called = []
     monkeypatch.setattr(ask_module.llm_client, "complete_json", lambda *a: called.append(a))
     for key in (None, SecretStr(""), SecretStr("   ")):
-        monkeypatch.setattr(get_settings(), "llm_api_key", key)
+        monkeypatch.setattr(get_settings(), "gemini_api_key", key)
         resp = _ask(client, repo_id, "What does Engine.run do?")
         assert resp.status_code == 503
-        assert "LLM_API_KEY" in resp.json()["detail"]
+        assert "Set GEMINI_API_KEY" in resp.json()["detail"]
     assert called == []
+
+
+def test_ask_names_the_selected_providers_key_and_model(
+    client: TestClient, repo_id: int, llm: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "llm_provider", "anthropic")
+    # A Gemini key doesn't configure the Anthropic provider.
+    resp = _ask(client, repo_id, "What does Engine.run do?")
+    assert resp.status_code == 503
+    assert "Set ANTHROPIC_API_KEY" in resp.json()["detail"]
+    assert llm["calls"] == []
+
+    monkeypatch.setattr(settings, "anthropic_api_key", SecretStr("test-key"))
+    llm["reply"] = {"answer": "It runs [S1].", "cited_sources": ["S1"], "answerable": True}
+    resp = _ask(client, repo_id, "What does Engine.run do?")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["model"] == "claude-opus-5-5"
 
 
 def test_ask_validation_and_repository_errors(
