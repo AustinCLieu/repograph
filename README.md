@@ -10,6 +10,18 @@ Built for CS 146S (Stanford) by Austin Lieu and Alan Huang.
 
 **Alpha.** Everything runs locally. Paste a public **Python** repository URL, a background worker parses it, and the browser shows a file-level import graph you can explore, search, and ask questions about.
 
+**Last verified end to end on 2026-12-08** against the full local stack with mocks off: real GitHub API and tarball download, Postgres 16, Redis 8, a Celery worker, the production frontend build (`next build` + `next start`), and the live Gemini API (`gemini-3.5-flash-lite`). A browser test imported a repository that hadn't been parsed before ([pallets-eco/blinker](https://github.com/pallets-eco/blinker)) and checked:
+- invalid-URL and nonexistent-repo errors
+- import progress and graph rendering
+- node selection and the file details panel, including navigating to related files
+- search with symbol highlighting
+- focus mode, and restoring the full view
+- a live Ask answer with GitHub permalinks, and citation navigation
+- the per-client rate limit
+- cached re-import
+
+Separately, stopping Redis made Ask fail closed with a 503.
+
 ### What works today
 
 - **Import a repo by URL.** Accepts `https://github.com/owner/name` (with or without scheme, `www.`, trailing `/`, or `.git`). Invalid, private, nonexistent, empty, and too-large repos return a clear error message.
@@ -20,6 +32,7 @@ Built for CS 146S (Stanford) by Austin Lieu and Alan Huang.
 - **Focus mode.** With a file selected, **Focus on selection** shows only that file, the files it imports, and the files that import it, laid out importers → file → imports. Click a neighbor to move the focus to it. **Show all files** returns to the full graph at the exact pan and zoom you left.
 - **Search.** Find files, classes, functions, and methods by name, by path (`itsdangerous/timed`), or by `Class.method` (`Signer.unsign`). Results are ranked (exact name, then prefix, then substring, then path match). Clicking a result selects its file in the graph, pans to it, and highlights the symbol in the details panel.
 - **Ask.** Ask a question in plain English ("How does `TimestampSigner` check expiry?"). The answer cites numbered sources. Each source is a real file and line range from the analyzed commit, with a link to GitHub and a button to show it in the graph. If the retrieved code doesn't answer the question, it says so instead of guessing. See [How Ask works](#how-ask-works).
+- **Ask usage limits.** Per-client limits per minute and per day, a server-wide daily cap, and a cap on simultaneous LLM requests, all enforced in Redis, so a free-tier quota (or a paid key) can't be drained by one client or a burst of traffic. See [Usage limits](#usage-limits).
 - **Robust jobs.** Parse tasks are safe to re-run, duplicate deliveries are no-ops, rows left `parsing` by a dead worker are marked failed, and `pending` rows whose queue message was lost are re-enqueued when a worker starts.
 
 ### Not built yet
@@ -30,7 +43,7 @@ These are designed (see [CLAUDE.md](CLAUDE.md)) but **not implemented**:
 - Function-to-function `calls` edges.
 - Folder grouping, drill-down, and aggregated edges (the graph shows all files at once; focus mode narrows it to one file's neighborhood).
 - Postgres full-text search (`tsvector` / `pg_trgm`). Search is substring matching, and Ask uses keyword retrieval over stored source.
-- `GET /api/repositories/{id}/nodes/{nodeId}`, rate limiting (including for Ask), Alembic migrations, and deployment.
+- `GET /api/repositories/{id}/nodes/{nodeId}`, rate limiting for endpoints other than Ask, Alembic migrations, authentication, and deployment.
 
 ## Architecture
 
@@ -45,7 +58,7 @@ These are designed (see [CLAUDE.md](CLAUDE.md)) but **not implemented**:
 ```
 
 - The frontend talks **only** to the backend REST API (`frontend/lib/api.ts`). The LLM API key stays on the server.
-- Redis holds only queued jobs. All durable state (status, progress, files, graph) lives in Postgres, and the UI reads status from there through the API.
+- Redis holds only queued jobs and Ask's short-lived usage counters. All durable state (status, progress, files, graph) lives in Postgres, and the UI reads status from there through the API.
 - Code from analyzed repositories is **never executed**, only read and parsed. Tarball extraction rejects absolute paths, `..` traversal, and archives over the size cap, and skips symlinks and special files.
 
 ### Import flow
@@ -84,6 +97,9 @@ Ask is retrieval followed by a single LLM call. It uses no vector database or em
 | Situation | Response |
 |---|---|
 | No API key configured | `503` "Ask is not configured on this server" |
+| Client over its per-minute or daily limit, or server over its daily cap | `429` with `Retry-After` and when to try again |
+| All LLM slots busy | `503` "Ask is busy" with `Retry-After: 5` |
+| Redis unreachable (limits can't be checked) | `503`; Ask is refused rather than run without limits |
 | Provider rate limit or quota used up (429) | `503` |
 | Timeout | `504` |
 | Rejected key, unknown model, provider outage, safety block or refusal, truncated or malformed output | `502` |
@@ -100,6 +116,23 @@ Free-tier caveats:
 - The free tier isn't offered in every region. If it's unavailable, Gemini returns an error that Ask reports as such.
 
 Anthropic Claude remains available as an optional, paid alternative: set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. Each provider is one module in `backend/app/llm/providers/`. Retrieval, prompts, citation validation, and the API response are identical for both.
+
+### Usage limits
+
+Ask calls a metered API, so every question passes through limits kept in Redis (`backend/app/llm/limits.py`). They're shared by all API processes and survive restarts.
+
+| Limit | Default | Setting |
+|---|---|---|
+| Questions per client per minute | 5 | `ASK_RATE_LIMIT_PER_MINUTE` |
+| Questions per client per UTC day | 50 | `ASK_RATE_LIMIT_PER_DAY` |
+| Questions per UTC day, whole server | 500 | `ASK_GLOBAL_LIMIT_PER_DAY` |
+| Simultaneous LLM requests, whole server | 2 | `ASK_MAX_CONCURRENT` |
+
+- **Clients** are identified by the connecting address, hashed before it's stored. Behind a reverse proxy, every user would share the proxy's address and one limit; `X-Forwarded-For` is deliberately not trusted until a deployment needs it.
+- **What counts:** a question counts once it passes validation and the server has a key. Invalid requests (404, 409, 422) and unconfigured servers count for nothing. Questions rejected by the per-minute limit don't count toward the daily limits. A question rejected by the server-wide cap isn't charged to the client. A question whose LLM call fails still counts, because the provider may have used quota.
+- **Limits can't be turned off** (each must be at least 1). If Redis is down, Ask is refused, not run unlimited. The rest of the app doesn't use these limits.
+- **Defaults** are sized for the Gemini free tier. Set `ASK_GLOBAL_LIMIT_PER_DAY` below your project's daily request quota, shown at [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit).
+- **Slots and crashes:** a concurrency slot is released when the request ends, even on error. If an API process dies mid-request, its slot expires after `2 × LLM_TIMEOUT_SECONDS + 30` seconds.
 
 ## Local setup
 
@@ -162,7 +195,11 @@ To work on the UI without the backend, set `NEXT_PUBLIC_USE_MOCKS=true` in `fron
 | Variable | Where | Default | Purpose |
 |---|---|---|---|
 | `DATABASE_URL` | `.env` | `postgresql+psycopg://repograph:repograph@localhost:5432/repograph` | Postgres connection (plain `postgres://` URLs are accepted) |
-| `REDIS_URL` | `.env` | `redis://localhost:6379/0` | Celery broker |
+| `REDIS_URL` | `.env` | `redis://localhost:6379/0` | Celery broker and Ask usage limits |
+| `ASK_RATE_LIMIT_PER_MINUTE` | `.env` | `5` | Ask questions per client per minute |
+| `ASK_RATE_LIMIT_PER_DAY` | `.env` | `50` | Ask questions per client per UTC day |
+| `ASK_GLOBAL_LIMIT_PER_DAY` | `.env` | `500` | Ask questions per UTC day for the whole server |
+| `ASK_MAX_CONCURRENT` | `.env` | `2` | Simultaneous LLM requests for the whole server |
 | `GITHUB_TOKEN` | `.env` | *(empty)* | GitHub token: 5,000 requests/hour instead of 60 |
 | `CORS_ORIGINS` | `.env` | `http://localhost:3000` | Comma-separated origins allowed to call the API |
 | `GEMINI_API_KEY` | `.env` | *(empty)* | Gemini API key for Ask. Without it, Ask returns 503 and the rest of the app works |
@@ -182,7 +219,7 @@ The backend reads `.env` from the repo root or `backend/`. Never commit `.env` f
 ## Tests and linting
 
 ```bash
-# backend/  (SQLite + inline Celery + mocked GitHub and LLM; no services or API keys needed)
+# backend/  (SQLite + inline Celery + fakeredis + mocked GitHub and LLM; no services or API keys needed)
 pytest
 ruff check . && ruff format --check .
 
@@ -203,7 +240,7 @@ CI (`.github/workflows/ci.yml`) runs all of the above on pull requests and on pu
 - **Symbols.** Top-level classes and functions plus methods directly inside top-level classes. Nested functions and classes aren't listed.
 - **Large graphs.** All files render at once, which gets crowded for repos with hundreds of files (folder grouping is planned).
 - **Search** is case-insensitive substring matching on names and paths, not on docstrings or code.
-- **Ask** only sees Python source and at most 12 excerpts per question, so questions spanning many files may get a partial answer, which it flags. There's no per-client rate limit yet, so anyone who can reach the API can spend the configured key.
+- **Ask** only sees Python source and at most 12 excerpts per question, so questions spanning many files may get a partial answer, which it flags. Usage is capped (see [Usage limits](#usage-limits)), but there's no authentication: anyone who can reach the API can use the configured key up to those limits.
 - **Re-parse for overload fixes.** Repositories parsed before the `@overload` fix (functions with `@typing.overload` stubs) keep the stub's line range until they're imported at a new commit or their rows are cleared.
 - **Local only.** No deployment config or authentication yet.
 

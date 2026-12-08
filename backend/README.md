@@ -35,6 +35,9 @@ until parsing finishes, so you won't see progress:
 DATABASE_URL=sqlite:///./dev.db CELERY_TASK_ALWAYS_EAGER=true REDIS_URL=memory:// uvicorn app.main:app
 ```
 
+Ask needs a real Redis for its usage limits, so in this mode it returns 503 (by design: it fails closed).
+Everything else works.
+
 ## Test and lint
 
 ```bash
@@ -50,6 +53,7 @@ ruff check . && ruff format .
 - `app/parser/`: file filters, Tree-sitter extraction, import resolution
 - `app/db/`: models, session, repository, graph, and search queries
 - `app/worker/`: Celery app, `parse_repository` task, indexer that writes files/nodes/edges
+- `app/llm/limits.py`: Ask usage limits (per-client rate limits, server-wide daily cap, concurrency cap) in Redis
 - `app/llm/`: Ask: `retrieval.py` (keyword retrieval + excerpt packing), `prompt.py` (system prompt, escaping),
   `client.py` (provider selection and key check), `providers/gemini_provider.py` (default, `google-genai` SDK) and
   `providers/anthropic_provider.py` (optional), `errors.py`, `ask.py` (orchestration, citation validation)
