@@ -9,6 +9,8 @@ import {
   type GraphSymbol,
   type ImportRepositoryResponse,
   type Repository,
+  type SearchResponse,
+  type SearchResult,
 } from "./api";
 
 const PENDING_MS = 1000;
@@ -81,6 +83,35 @@ export async function mockGetGraph(id: number): Promise<Graph> {
   await delay(LATENCY_MS);
   if (!repos.has(id)) throw new ApiError(404, `Repository ${id} not found.`);
   return buildMockGraph();
+}
+
+/** Case-insensitive substring search over the mock graph (the real ranking lives in the backend). */
+export async function mockSearchRepository(id: number, query: string): Promise<SearchResponse> {
+  await delay(LATENCY_MS);
+  if (!repos.has(id)) throw new ApiError(404, `Repository ${id} not found.`);
+  const q = query.trim().toLowerCase();
+  if (!q) return { query: "", results: [], truncated: false };
+
+  const results: SearchResult[] = [];
+  for (const file of buildMockGraph().nodes) {
+    if (file.path.toLowerCase().includes(q)) {
+      results.push({
+        id: file.id,
+        kind: "file",
+        name: file.name,
+        path: file.path,
+        file_node_id: file.id,
+        start_line: 1,
+        end_line: 1,
+      });
+    }
+    for (const s of file.symbols) {
+      if (s.name.toLowerCase().includes(q)) {
+        results.push({ ...s, path: file.path, file_node_id: file.id });
+      }
+    }
+  }
+  return { query: query.trim(), results: results.slice(0, 50), truncated: results.length > 50 };
 }
 
 // --- Fake Python package: "minicache" (src/ layout) ---

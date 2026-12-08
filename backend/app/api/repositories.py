@@ -1,15 +1,16 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.graph import load_graph
 from app.db.models import Repository
 from app.db.repositories import find_or_create_repository, mark_failed
+from app.db.search import MAX_QUERY_LENGTH, search_nodes
 from app.db.session import get_db
 from app.github.client import GitHubError, get_latest_commit
 from app.github.urls import InvalidRepositoryUrl, normalize_github_url
-from app.schemas import GraphOut, RepositoryCreate, RepositoryCreated, RepositoryOut
+from app.schemas import GraphOut, RepositoryCreate, RepositoryCreated, RepositoryOut, SearchOut
 from app.worker.tasks import parse_repository
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,13 @@ def _get_or_404(db: Session, repository_id: int) -> Repository:
     repo = db.get(Repository, repository_id)
     if repo is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Repository {repository_id} not found.")
+    return repo
+
+
+def _get_ready_or_error(db: Session, repository_id: int) -> Repository:
+    repo = _get_or_404(db, repository_id)
+    if repo.status != "ready":
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Repository is not ready yet (status: {repo.status}).")
     return repo
 
 
@@ -56,7 +64,16 @@ def get_repository(repository_id: int, db: Session = Depends(get_db)) -> Reposit
 
 @router.get("/{repository_id}/graph", response_model=GraphOut)
 def get_graph(repository_id: int, db: Session = Depends(get_db)) -> GraphOut:
-    repo = _get_or_404(db, repository_id)
-    if repo.status != "ready":
-        raise HTTPException(status.HTTP_409_CONFLICT, f"Repository is not ready yet (status: {repo.status}).")
+    _get_ready_or_error(db, repository_id)
     return load_graph(db, repository_id)
+
+
+@router.get("/{repository_id}/search", response_model=SearchOut)
+def search(
+    repository_id: int,
+    q: str = Query(..., max_length=MAX_QUERY_LENGTH, description="Text to find in file paths and names"),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> SearchOut:
+    _get_ready_or_error(db, repository_id)
+    return search_nodes(db, repository_id, q, limit)

@@ -1,7 +1,7 @@
 // Typed client for the RepoGraph backend. All backend calls go through this file.
 // Keep these types in sync with backend/app/schemas/.
 
-import { mockGetGraph, mockGetRepository, mockImportRepository } from "./mocks";
+import { mockGetGraph, mockGetRepository, mockImportRepository, mockSearchRepository } from "./mocks";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
 export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
@@ -54,6 +54,27 @@ export interface Graph {
   edges: GraphEdge[];
 }
 
+export interface SearchResult {
+  /** The matching node (file, class, or function). */
+  id: number;
+  kind: "file" | "class" | "function";
+  /** Files: file name. Symbols: "name" or "Class.method". */
+  name: string;
+  /** Path of the file the node lives in. */
+  path: string;
+  /** Id of that file's graph node, used to select it in the graph. */
+  file_node_id: number;
+  start_line: number;
+  end_line: number;
+}
+
+export interface SearchResponse {
+  query: string;
+  results: SearchResult[];
+  /** More matches exist than were returned. */
+  truncated: boolean;
+}
+
 /** Error thrown for non-2xx responses; `message` is the backend's `detail` when present. */
 export class ApiError extends Error {
   readonly status: number;
@@ -72,7 +93,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: { "Content-Type": "application/json", ...init?.headers },
     });
-  } catch {
+  } catch (err) {
+    // A caller-cancelled request (AbortController) is not a connectivity problem; let it propagate.
+    if (init?.signal?.aborted) throw err;
     throw new ApiError(0, `Could not reach the API at ${API_URL}. Is the backend running?`);
   }
 
@@ -110,4 +133,10 @@ export function getRepository(id: number): Promise<Repository> {
 export function getGraph(id: number): Promise<Graph> {
   if (USE_MOCKS) return mockGetGraph(id);
   return request<Graph>(`/api/repositories/${id}/graph`);
+}
+
+export function searchRepository(id: number, query: string, signal?: AbortSignal): Promise<SearchResponse> {
+  if (USE_MOCKS) return mockSearchRepository(id, query);
+  const params = new URLSearchParams({ q: query });
+  return request<SearchResponse>(`/api/repositories/${id}/search?${params}`, { signal });
 }

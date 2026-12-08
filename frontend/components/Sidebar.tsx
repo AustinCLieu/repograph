@@ -1,13 +1,15 @@
-import type { Graph, Repository } from "@/lib/api";
+import type { Graph, Repository, SearchResult } from "@/lib/api";
+import SearchPanel from "./SearchPanel";
 import styles from "./Sidebar.module.css";
 
 interface SidebarProps {
   repo: Repository | null;
   graph: Graph | null;
+  onSearchSelect: (result: SearchResult) => void;
 }
 
-/** Left sidebar: repo summary plus placeholders for features that land after alpha. */
-export default function Sidebar({ repo, graph }: SidebarProps) {
+/** Left sidebar: repo summary, search, and a placeholder for Ask (not built yet). */
+export default function Sidebar({ repo, graph, onSearchSelect }: SidebarProps) {
   return (
     <aside className={styles.sidebar}>
       {repo && graph && (
@@ -24,10 +26,14 @@ export default function Sidebar({ repo, graph }: SidebarProps) {
         </section>
       )}
 
-      <section className={styles.placeholder}>
-        <h3 className={styles.heading}>Search (coming soon)</h3>
-        <input className={styles.input} type="text" placeholder="Find files, classes, functions" disabled />
-      </section>
+      {repo && graph ? (
+        <SearchPanel key={repo.id} repositoryId={repo.id} onSelect={onSearchSelect} />
+      ) : (
+        <section className={styles.placeholder}>
+          <h3 className={styles.heading}>Search</h3>
+          <input className={styles.input} type="search" placeholder="Analyze a repository to search" disabled />
+        </section>
+      )}
 
       <section className={styles.placeholder}>
         <h3 className={styles.heading}>Ask about this codebase (coming soon)</h3>

@@ -2,6 +2,7 @@
 
 from app.schemas.graph import GraphEdge, GraphNode, GraphOut, GraphSymbol
 from app.schemas.repository import RepositoryCreate, RepositoryCreated, RepositoryOut, RepositoryStatus
+from app.schemas.search import SearchOut, SearchResult
 
 __all__ = [
     "GraphEdge",
@@ -12,4 +13,6 @@ __all__ = [
     "RepositoryCreated",
     "RepositoryOut",
     "RepositoryStatus",
+    "SearchOut",
+    "SearchResult",
 ]

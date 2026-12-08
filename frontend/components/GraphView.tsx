@@ -14,9 +14,10 @@ import {
   Position,
   ReactFlow,
   applyNodeChanges,
+  useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Graph, GraphNode } from "@/lib/api";
 import styles from "./GraphView.module.css";
 
@@ -67,17 +68,37 @@ function layoutGraph(graph: Graph): FileFlowNode[] {
   });
 }
 
+/** Request to pan/zoom to a node. Pass a new object each time, even for the same node. */
+export interface FocusRequest {
+  nodeId: number;
+}
+
+/** Must render inside <ReactFlow> to use its viewport API. */
+function FocusController({ focus }: { focus: FocusRequest | null }) {
+  const { fitView } = useReactFlow();
+  useEffect(() => {
+    if (!focus) return;
+    // Wait a frame so a details panel opening in the same update has resized the canvas first.
+    const frame = requestAnimationFrame(() => {
+      void fitView({ nodes: [{ id: String(focus.nodeId) }], duration: 400, maxZoom: 1, padding: 0.6 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus, fitView]);
+  return null;
+}
+
 interface GraphViewProps {
   graph: Graph;
   selectedId: number | null;
   onSelect: (id: number | null) => void;
+  focus?: FocusRequest | null;
 }
 
 /**
  * File-level import graph. Remount (via `key`) when a different repository's graph is loaded,
  * so the layout is recomputed.
  */
-export default function GraphView({ graph, selectedId, onSelect }: GraphViewProps) {
+export default function GraphView({ graph, selectedId, onSelect, focus = null }: GraphViewProps) {
   // Positions live in state so users can drag cards; selection is owned by the parent.
   const [nodes, setNodes] = useState<FileFlowNode[]>(() => layoutGraph(graph));
 
@@ -134,6 +155,7 @@ export default function GraphView({ graph, selectedId, onSelect }: GraphViewProp
         <Background gap={20} color="#e3e6eb" />
         <Controls showInteractive={false} />
         <MiniMap pannable zoomable nodeColor={(n) => (n.id === selectedKey ? "#2563eb" : "#cbd2db")} />
+        <FocusController focus={focus} />
       </ReactFlow>
     </div>
   );

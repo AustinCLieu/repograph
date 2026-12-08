@@ -1,47 +1,15 @@
 """End-to-end API tests: SQLite DB, Celery in eager mode, GitHub mocked with a tarball of the fixture repo."""
 
 import tarfile
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from conftest import SHA
 from fastapi.testclient import TestClient
 
 import app.api.repositories as api_module
 import app.worker.tasks as tasks_module
-from app.db.models import Base
-from app.db.session import engine
 from app.github.client import GitHubError
-from app.main import app
-
-SHA = "a" * 40
-
-
-@pytest.fixture
-def client() -> Iterator[TestClient]:
-    Base.metadata.drop_all(engine)
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture
-def github(monkeypatch: pytest.MonkeyPatch, sample_repo: Path) -> dict[str, int]:
-    calls = {"commit": 0, "tarball": 0}
-
-    def fake_commit(ref):
-        calls["commit"] += 1
-        if ref.name == "missing":
-            raise GitHubError(404, f"Repository {ref.owner}/{ref.name} was not found, or it is private.")
-        return SHA
-
-    def fake_tarball(ref, sha, dest: Path, max_bytes: int) -> None:
-        calls["tarball"] += 1
-        with tarfile.open(dest, "w:gz") as tar:
-            tar.add(sample_repo, arcname=f"{ref.owner}-{ref.name}-{sha[:7]}")
-
-    monkeypatch.setattr(api_module, "get_latest_commit", fake_commit)
-    monkeypatch.setattr(tasks_module, "download_tarball", fake_tarball)
-    return calls
 
 
 def test_import_parse_and_graph(client: TestClient, github: dict[str, int]) -> None:
