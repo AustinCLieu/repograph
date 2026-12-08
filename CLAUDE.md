@@ -15,8 +15,9 @@ In scope for alpha:
 - Tables created with `Base.metadata.create_all()` on startup. Alembic comes after alpha.
 - Frontend: URL import form, progress polling, React Flow graph with **dagre** layout (pan/zoom, click a file to see its classes/functions from the graph response), and **visible placeholder panels** for Search and Ask.
 - Basic tests: URL normalization, Python parser + import resolution on a fixture repo.
+- **Done after alpha:** `GET /api/repositories/{id}/search` (case-insensitive substring match over names/paths, ranked; no tsvector yet) wired to the sidebar Search panel. Frontend tests use Vitest + React Testing Library.
 
-Out of scope for alpha. **Do not build these yet:** JS/TS parsing, `calls` edges, drill-down/focus params, `group_edges`, `/search`, `/ask`, `/nodes/{id}`, rate limiting, Alembic, elkjs, deployment.
+Out of scope for alpha. **Do not build these yet:** JS/TS parsing, `calls` edges, drill-down/focus params, `group_edges`, `/ask`, `/nodes/{id}`, rate limiting, Alembic, elkjs, deployment.
 
 Test repo for the alpha demo: `https://github.com/pallets/itsdangerous` (small, pure Python, `src/` layout).
 

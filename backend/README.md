@@ -1,6 +1,7 @@
 # RepoGraph backend
 
-FastAPI API + Celery worker. Alpha: parses Python repos into a file-level import graph.
+FastAPI API + Celery worker. Alpha: parses Python repos into a file-level import graph and serves search.
+See the [root README](../README.md) for the full setup guide.
 
 ## Run locally
 
@@ -19,7 +20,13 @@ celery -A app.worker.celery_app worker --loglevel=info --concurrency=2
 # Windows: Celery's default prefork pool doesn't work there, so add --pool=threads
 ```
 
-Then in `frontend/.env.local` set `NEXT_PUBLIC_USE_MOCKS=false` and restart `npm run dev`.
+Redis must be **6.2 or newer** (Celery's Redis transport uses `ZADD ... GT`); the `redis:7` image in
+`docker-compose.yml` is fine, but the old native Windows Redis 5 port makes the worker crash on startup.
+
+The worker re-enqueues `pending` repositories on startup (e.g. if Redis lost the queued job), so if an
+import sits in "Queued…" forever, restart the worker.
+
+The frontend uses the real backend unless `NEXT_PUBLIC_USE_MOCKS=true` in `frontend/.env.local`.
 
 **No Docker?** For a quick single-process smoke run, use SQLite and run tasks inline. The POST blocks
 until parsing finishes, so you won't see progress:
@@ -41,5 +48,5 @@ ruff check . && ruff format .
 - `app/schemas/`: Pydantic API contract (keep in sync with `frontend/lib/api.ts`)
 - `app/github/`: URL normalization, commit lookup, tarball download, safe extraction
 - `app/parser/`: file filters, Tree-sitter extraction, import resolution
-- `app/db/`: models, session, repository and graph queries
+- `app/db/`: models, session, repository, graph, and search queries
 - `app/worker/`: Celery app, `parse_repository` task, indexer that writes files/nodes/edges
