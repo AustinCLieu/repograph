@@ -346,3 +346,19 @@ def test_endpoint_caps_simultaneous_llm_requests(
     assert results["first"] == [200, 200]
     assert len(calls) == 2
     assert _ask(client, repo_id).status_code == 200  # slots are free again
+
+
+def test_endpoint_fails_closed_when_redis_url_is_not_redis(
+    client: TestClient, repo_id: int, llm: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: REDIS_URL=memory:// (the Redis-less smoke mode) made the limiter dependency raise
+    ValueError -> bare 500. It must be a clear 503, and the LLM must not be called."""
+    import app.api.repositories as api_module
+    from app.main import app
+
+    monkeypatch.delitem(app.dependency_overrides, api_module.get_ask_limiter)  # use the real dependency
+    monkeypatch.setattr(get_settings(), "redis_url", "memory://")
+    resp = _ask(client, repo_id)
+    assert resp.status_code == 503
+    assert "REDIS_URL" in resp.json()["detail"]
+    assert llm == []

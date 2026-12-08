@@ -94,7 +94,15 @@ def search(
 
 def get_ask_limiter() -> AskLimiter:
     settings = get_settings()
-    return AskLimiter(get_redis(settings), settings)
+    try:
+        client = get_redis(settings)
+    except ValueError as exc:  # e.g. REDIS_URL=memory:// in the Redis-less smoke mode
+        logger.error("Ask usage limiter: REDIS_URL is not a usable Redis URL (%s)", exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Ask is unavailable because its usage limiter needs Redis, and REDIS_URL isn't a redis:// URL.",
+        ) from exc
+    return AskLimiter(client, settings)
 
 
 @router.post("/{repository_id}/ask", response_model=AskOut)
