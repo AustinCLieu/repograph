@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Graph } from "./api";
-import { focusLayout, neighborhood, panIntoView } from "./graph";
+import { HANDLE, edgeHandles, focusLayout, neighborhood, panIntoView } from "./graph";
 
 function graph(edges: [number, number][]): Graph {
   const ids = [...new Set(edges.flat())];
@@ -88,5 +88,69 @@ describe("focusLayout", () => {
       1: { x: 10, y: 20 },
       2: { x: 160, y: 20 },
     });
+  });
+});
+
+describe("edgeHandles", () => {
+  it("routes an edge to a target on the right out of the right side and into the left side", () => {
+    expect(edgeHandles({ x: 0, y: 0 }, { x: 300, y: -80 })).toEqual({
+      sourceHandle: HANDLE.out,
+      targetHandle: HANDLE.in,
+      reversed: false,
+    });
+  });
+
+  it("routes an edge to a target on the left out of the left side and into the right side", () => {
+    expect(edgeHandles({ x: 300, y: 0 }, { x: 0, y: 40 })).toEqual({
+      sourceHandle: HANDLE.outLeft,
+      targetHandle: HANDLE.inRight,
+      reversed: true,
+    });
+  });
+
+  it("keeps the default sides when both nodes are in the same column", () => {
+    expect(edgeHandles({ x: 0, y: 0 }, { x: 0, y: 200 }).reversed).toBe(false);
+  });
+});
+
+describe("focus mode edge routing (regression: cycle edges looped offscreen)", () => {
+  const size = { width: 240, height: 58 };
+
+  /** Where an edge starts and ends with the chosen handles: forward pair at mid-height on the right
+   * (out) and left (in); reverse pair on the opposite sides. */
+  function endpoints(from: { x: number; y: number }, to: { x: number; y: number }) {
+    const route = edgeHandles(from, to);
+    const start = route.reversed ? from.x : from.x + size.width;
+    const end = route.reversed ? to.x + size.width : to.x;
+    return { start, end, route };
+  }
+
+  it("draws every visible edge of a focused file in a cycle from its source toward its target", () => {
+    // 1 imports 2 and 2 imports 1 (cycle); 3 imports 1; 1 imports 4; 4 imports 1 (another cycle).
+    const g = graph([
+      [1, 2],
+      [2, 1],
+      [3, 1],
+      [1, 4],
+      [4, 1],
+    ]);
+    const pos = focusLayout(g, 1, { x: 500, y: 300 }, size);
+    const incident = g.edges.filter((e) => e.source === 1 || e.target === 1);
+    expect(incident).toHaveLength(5);
+    for (const e of incident) {
+      const { start, end, route } = endpoints(pos.get(e.source)!, pos.get(e.target)!);
+      // Each edge's handles face each other: the curve goes straight across the gap between the
+      // columns instead of leaving away from its target and swinging back around the layout.
+      if (route.reversed) expect(end).toBeLessThan(start);
+      else expect(end).toBeGreaterThan(start);
+      // The gap the curve crosses is the column gap, never wider than the focused layout.
+      expect(Math.abs(end - start)).toBeLessThanOrEqual(110);
+    }
+    // The cycle edges back into the selected file are the reversed ones.
+    const reversed = incident.filter((e) => endpoints(pos.get(e.source)!, pos.get(e.target)!).route.reversed);
+    expect(reversed.map((e) => [e.source, e.target])).toEqual([
+      [2, 1],
+      [4, 1],
+    ]);
   });
 });

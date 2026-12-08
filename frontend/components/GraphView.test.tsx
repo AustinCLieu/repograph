@@ -108,3 +108,19 @@ describe("GraphView focus mode", () => {
     expect(onSelect).toHaveBeenCalledWith(3);
   });
 });
+
+describe("GraphView edge handles", () => {
+  it("gives every file node the forward and reverse handles that edge routing attaches to", () => {
+    renderGraph(2);
+    fireEvent.click(screen.getByRole("button", { name: "Focus on selection" }));
+    for (const id of visibleFiles()) {
+      const node = document.querySelector(`.react-flow__node[data-id="${id}"]`)!;
+      const handles = [...node.querySelectorAll(".react-flow__handle")].map((h) => {
+        const side = ["left", "right"].find((s) => h.classList.contains(`react-flow__handle-${s}`));
+        const type = h.classList.contains("source") ? "source" : "target";
+        return `${h.getAttribute("data-handleid")}:${type}:${side}`;
+      });
+      expect(handles.sort()).toEqual(["in-right:target:right", "in:target:left", "out-left:source:left", "out:source:right"]);
+    }
+  });
+});

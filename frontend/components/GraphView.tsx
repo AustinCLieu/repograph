@@ -22,7 +22,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Graph, GraphNode } from "@/lib/api";
-import { focusLayout, panIntoView } from "@/lib/graph";
+import { HANDLE, edgeHandles, focusLayout, panIntoView } from "@/lib/graph";
 import styles from "./GraphView.module.css";
 
 const NODE_WIDTH = 240;
@@ -35,10 +35,14 @@ function FileNode({ data, selected }: NodeProps<FileFlowNode>) {
   const { file } = data;
   return (
     <div className={`${styles.card} ${selected ? styles.selected : ""}`} title={file.path}>
-      <Handle type="target" position={Position.Left} className={styles.handle} />
+      {/* Forward edges: out on the right, in on the left. Reverse edges (target drawn to the left,
+          i.e. import cycles) use the lower pair, so both directions of a cycle stay visible. */}
+      <Handle id={HANDLE.in} type="target" position={Position.Left} className={styles.handle} />
+      <Handle id={HANDLE.outLeft} type="source" position={Position.Left} className={styles.reverseHandle} />
       <div className={styles.name}>{file.name}</div>
       <div className={styles.path}>{file.path}</div>
-      <Handle type="source" position={Position.Right} className={styles.handle} />
+      <Handle id={HANDLE.out} type="source" position={Position.Right} className={styles.handle} />
+      <Handle id={HANDLE.inRight} type="target" position={Position.Right} className={styles.reverseHandle} />
     </div>
   );
 }
@@ -205,11 +209,18 @@ export default function GraphView({ graph, selectedId, onSelect, focus = null }:
     [nodes, selectedKey, focusPositions],
   );
 
+  // Where each node is drawn right now (focus layout, full layout, or where the user dragged it).
+  const drawnAt = useMemo(() => new Map(displayNodes.map((n) => [n.id, n.position])), [displayNodes]);
+
   const edges = useMemo<Edge[]>(
     () =>
       graph.edges.map((e) => {
         const source = String(e.source);
         const target = String(e.target);
+        const from = drawnAt.get(source);
+        const to = drawnAt.get(target);
+        // Attach each edge on the sides of its nodes that face each other.
+        const route = from && to ? edgeHandles(from, to) : null;
         const highlighted = selectedKey !== null && (source === selectedKey || target === selectedKey);
         // In focus mode, only edges to/from the selected file are shown.
         const hidden = focusPositions !== null && !highlighted;
@@ -218,6 +229,8 @@ export default function GraphView({ graph, selectedId, onSelect, focus = null }:
           id: String(e.id),
           source,
           target,
+          sourceHandle: route?.sourceHandle ?? HANDLE.out,
+          targetHandle: route?.targetHandle ?? HANDLE.in,
           // Alpha only has `exact` import edges (solid). `resolved` edges will be dashed later.
           style: {
             stroke: color,
@@ -229,7 +242,7 @@ export default function GraphView({ graph, selectedId, onSelect, focus = null }:
           hidden,
         };
       }),
-    [graph.edges, selectedKey, focusPositions],
+    [graph.edges, selectedKey, focusPositions, drawnAt],
   );
 
   const dependencies = selectedId === null ? 0 : graph.edges.filter((e) => e.source === selectedId).length;
