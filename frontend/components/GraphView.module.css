@@ -45,3 +45,44 @@
   opacity: 0;
   pointer-events: none;
 }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.focusButton {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  cursor: pointer;
+}
+
+.focusButton:hover:not(:disabled) {
+  border-color: #b8c0cc;
+}
+
+.focusButton[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.focusButton:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.focusSummary {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
