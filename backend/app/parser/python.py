@@ -88,32 +88,54 @@ def _symbol(kind: Literal["class", "function"], defn: Node, outer: Node, parent:
     )
 
 
+def _is_overload_stub(outer: Node) -> bool:
+    """`@overload` / `@typing.overload` / `@t.overload` signatures, which precede the real implementation."""
+    if outer.type != "decorated_definition":
+        return False
+    for child in outer.named_children:
+        if child.type == "decorator":
+            name = _text(child).lstrip("@").split("(", 1)[0].strip()
+            if name.rsplit(".", 1)[-1] == "overload":
+                return True
+    return False
+
+
 def _extract_symbols(root: Node) -> list[Symbol]:
     """Top-level classes and functions, plus methods directly inside top-level classes."""
     symbols: list[Symbol] = []
-    seen: set[str] = set()
+    index: dict[str, int] = {}
+    overload_stubs: set[str] = set()
 
-    def add(sym: Symbol | None) -> bool:
-        # Redefinitions (e.g. under if/else) keep the first occurrence so qualified names stay unique.
-        if sym is None or sym.qualified in seen:
+    def add(sym: Symbol | None, outer: Node) -> bool:
+        if sym is None:
             return False
-        seen.add(sym.qualified)
+        stub = sym.kind == "function" and _is_overload_stub(outer)
+        if sym.qualified in index:
+            # Redefinitions (e.g. under if/else) keep the first occurrence so qualified names stay unique,
+            # except that a real implementation replaces the @overload stubs declared before it.
+            if sym.qualified in overload_stubs and not stub:
+                symbols[index[sym.qualified]] = sym
+                overload_stubs.discard(sym.qualified)
+            return False
+        index[sym.qualified] = len(symbols)
         symbols.append(sym)
+        if stub:
+            overload_stubs.add(sym.qualified)
         return True
 
     for top in root.named_children:
         defn, outer = _unwrap(top)
         if defn.type == "function_definition":
-            add(_symbol("function", defn, outer, None))
+            add(_symbol("function", defn, outer, None), outer)
         elif defn.type == "class_definition":
             cls = _symbol("class", defn, outer, None)
-            if not add(cls) or cls is None:
+            if not add(cls, outer) or cls is None:
                 continue
             body = defn.child_by_field_name("body")
             for member in body.named_children if body is not None else []:
                 mdefn, mouter = _unwrap(member)
                 if mdefn.type == "function_definition":
-                    add(_symbol("function", mdefn, mouter, cls.qualified))
+                    add(_symbol("function", mdefn, mouter, cls.qualified), mouter)
     return symbols
 
 
