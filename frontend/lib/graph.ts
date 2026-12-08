@@ -87,3 +87,32 @@ export function focusLayout(
   column(imports, anchor.x + size.width + gap.x);
   return positions;
 }
+
+/** Handle ids on every file node. Forward edges leave on the right and enter on the left; reverse
+ * edges (target drawn left of the source) leave on the left and enter on the right. */
+export const HANDLE = {
+  out: "out", // source, right side
+  in: "in", // target, left side
+  outLeft: "out-left", // source, left side
+  inRight: "in-right", // target, right side
+} as const;
+
+export interface EdgeHandles {
+  sourceHandle: string;
+  targetHandle: string;
+  reversed: boolean;
+}
+
+/**
+ * Pick the handles for an edge from where its nodes are drawn (top-left positions of equal-width
+ * nodes), so the edge always leaves the source on the side facing the target.
+ *
+ * With fixed right-out/left-in handles, any edge whose target is drawn to the left of its source
+ * (an import cycle: in focus mode the other file sits in the imports column; in the full dagre
+ * layout, dagre reverses one edge of every cycle) has to leave rightward and come back leftward,
+ * and its curve swings far outside the layout.
+ */
+export function edgeHandles(source: Point, target: Point): EdgeHandles {
+  if (target.x >= source.x) return { sourceHandle: HANDLE.out, targetHandle: HANDLE.in, reversed: false };
+  return { sourceHandle: HANDLE.outLeft, targetHandle: HANDLE.inRight, reversed: true };
+}

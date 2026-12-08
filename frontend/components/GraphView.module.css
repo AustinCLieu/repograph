@@ -86,3 +86,11 @@
   color: var(--muted);
   font-size: 12px;
 }
+
+/* Reverse-edge handles (see edgeHandles): lower than the forward pair so the two directions of an
+   import cycle draw as two parallel lines instead of one line on top of the other. */
+.reverseHandle {
+  top: 74%;
+  opacity: 0;
+  pointer-events: none;
+}
